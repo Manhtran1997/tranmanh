@@ -813,10 +813,15 @@
     const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
     return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
   }
-  function niceTicks(lo, hi, n) {
-    const st = niceStep(hi - lo || 1, n), a = Math.floor(lo / st) * st, b = Math.ceil(hi / st) * st, r = [];
-    for (let v = a; v <= b + st / 2; v += st) r.push(Math.abs(v) < st / 1e6 ? 0 : v);
-    return r;
+  // Miền trục y gồm 0; phía âm chỉ chừa vừa đủ (lãi âm nhẹ vài ngày không kéo trục xuống cả một bậc).
+  function axis(lo, hi, n) {
+    if (hi === lo) hi = lo + 1e6;
+    const st = niceStep(hi - lo, n), top = hi > 0 ? Math.ceil(hi / st) * st : 0;
+    let bot = lo < 0 ? Math.floor(lo / st) * st : 0;
+    if (lo < 0 && hi > 0 && lo > -st * .6) bot = Math.min(lo - (top - lo) * .06, -st * .15);
+    const ticks = [];
+    for (let v = Math.ceil(bot / st) * st; v <= top + st / 2; v += st) ticks.push(Math.abs(v) < st / 1e6 ? 0 : v);
+    return { lo: bot, hi: top, ticks: ticks };
   }
   function dailySeries(mk) {
     const p = mk.split('-'), y = +p[0], m = +p[1], dim = new Date(y, m, 0).getDate(), now = new Date();
@@ -842,9 +847,7 @@
     const W = Math.max(240, box.clientWidth), H = box.clientHeight || 176, pl = 2, pr = 48, pt = 26, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
     let c = 0;
     const pts = ser.map(s => { c += s.v; return { d: s.d, m: s.m, y: s.y, cum: c, v: s.v, n: s.n }; });
-    let lo = Math.min(0, ...pts.map(p => p.cum)), hi = Math.max(0, ...pts.map(p => p.cum));
-    if (hi === lo) hi = lo + 1e6;
-    const ticks = niceTicks(lo, hi, 3); lo = ticks[0]; hi = ticks[ticks.length - 1];
+    const ax = axis(Math.min(0, ...pts.map(p => p.cum)), Math.max(0, ...pts.map(p => p.cum)), 3), ticks = ax.ticks, lo = ax.lo, hi = ax.hi;
     const X = i => pl + (pts.length < 2 ? iw / 2 : i / (pts.length - 1) * iw), Y = v => pt + (hi - v) / (hi - lo) * ih;
     let g = '';
     ticks.forEach(t => { const y = Y(t).toFixed(1); g += '<line x1="' + pl + '" x2="' + (pl + iw) + '" y1="' + y + '" y2="' + y + '" class="' + (t === 0 ? 'axis' : 'grid') + '"/><text x="' + (W - 2) + '" y="' + (+y + 4) + '" text-anchor="end" class="tk">' + short(t) + '</text>'; });
@@ -869,9 +872,7 @@
     const W = Math.max(240, box.clientWidth), H = box.clientHeight || 176, pl = 2, pr = 46, pt = few ? 24 : 12, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
     const n = items.length;
     if (!n) { box.innerHTML = '<div class="nochart">Chưa có dữ liệu</div>'; return; }
-    let lo = Math.min(0, ...items.map(b => b.v)), hi = Math.max(0, ...items.map(b => b.v));
-    if (hi === lo) hi = lo + 1e6;
-    const ticks = niceTicks(lo, hi, 3); lo = ticks[0]; hi = ticks[ticks.length - 1];
+    const ax = axis(Math.min(0, ...items.map(b => b.v)), Math.max(0, ...items.map(b => b.v)), 3), ticks = ax.ticks, lo = ax.lo, hi = ax.hi;
     const Y = v => pt + (hi - v) / (hi - lo) * ih, slot = iw / n, bw = Math.max(3, Math.min(24, slot * (few ? .5 : .62)));
     const X = i => pl + i * slot + slot / 2;
     let g = '';
