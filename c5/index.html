@@ -1,0 +1,1512 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>C5 tự bán</title>
+<meta name="description" content="C5 tự bán – điều khiển app C5 trên máy tính: giao hàng, xác nhận trade, giá bán C5">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="C5 tự bán">
+<meta name="theme-color" content="#c2410c">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<script>
+  // Chọn sáng / tối trước khi vẽ để không bị nháy màu.
+  (function () {
+    var t = 'auto';
+    try { t = JSON.parse(localStorage.getItem('c5m.theme')) || 'auto'; } catch (e) { }
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-mode', dark ? 'dark' : 'light');
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f2f2f7; --card: #ffffff; --card2: #f6f6f9; --ink: #111116; --ink2: #3c3c43; --mute: #85858e; --line: rgba(60, 60, 67, .14); --fill: rgba(118, 118, 128, .12);
+    --brand: #c2410c; --brand2: #cc4a0e; --accent: #c2410c; --accent-soft: rgba(234, 88, 12, .12); --onaccent: #fff;
+    --up: #15a34a; --up-soft: rgba(21, 163, 74, .12); --down: #e5484d; --down-soft: rgba(229, 72, 77, .12);
+    --warn: #b45309; --warn-soft: rgba(217, 119, 6, .13); --ok: #0f8a7e; --ok-soft: rgba(15, 138, 126, .12);
+    --vio: #7c3aed; --vio-soft: rgba(124, 58, 237, .12); --blue: #2563eb; --blue-soft: rgba(37, 99, 235, .12);
+    --swoff: rgba(120, 120, 128, .2); --axis: #c5c5cc; --tabbg: rgba(249, 249, 251, .86); --sheet: #ffffff; --overlay: rgba(10, 10, 20, .34);
+    --shadow: 0 1px 2px rgba(16, 16, 24, .04), 0 6px 22px rgba(16, 16, 24, .06);
+    --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+    color-scheme: light;
+  }
+  :root[data-mode="dark"] {
+    --bg: #000000; --card: #1c1c1e; --card2: #242427; --ink: #f4f4f7; --ink2: #d4d4dc; --mute: #8e8e97; --line: rgba(84, 84, 88, .6); --fill: rgba(118, 118, 128, .24);
+    --brand: #7c2d12; --brand2: #8a3413; --accent: #fb923c; --accent-soft: rgba(251, 146, 60, .16); --onaccent: #1c1206;
+    --up: #30d158; --up-soft: rgba(48, 209, 88, .16); --down: #ff6369; --down-soft: rgba(255, 99, 105, .16);
+    --warn: #ffb224; --warn-soft: rgba(255, 178, 36, .16); --ok: #2dd4bf; --ok-soft: rgba(45, 212, 191, .15);
+    --vio: #a78bfa; --vio-soft: rgba(167, 139, 250, .18); --blue: #60a5fa; --blue-soft: rgba(96, 165, 250, .16);
+    --swoff: rgba(120, 120, 128, .36); --axis: #46464b; --tabbg: rgba(20, 20, 22, .86); --sheet: #1c1c1e; --overlay: rgba(0, 0, 0, .58);
+    --shadow: none;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+    padding-top: calc(var(--st) + 54px); padding-bottom: calc(var(--sb) + 90px);
+  }
+  body.locked { position: fixed; left: 0; right: 0; overflow: hidden; }
+  body.selecting { padding-bottom: calc(var(--sb) + 210px); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-user-select: none; user-select: none; }
+  svg { flex: none; }
+  .pos { color: var(--up); } .neg { color: var(--down); } .mute { color: var(--mute); }
+  [hidden] { display: none !important; }
+  .spn { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; flex: none; }
+
+  /* ---------- thanh trên ---------- */
+  .bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 40; height: calc(var(--st) + 54px); padding: var(--st) 10px 0 18px;
+    display: flex; align-items: center; gap: 8px; background: var(--brand); color: #fff;
+  }
+  .bar .ttl { flex: 1; min-width: 0; }
+  .bar h1 { margin: 0; font-size: 20px; line-height: 1.15; font-weight: 750; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .st { display: block; font-size: 12px; font-weight: 500; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .st.err { opacity: 1; color: #ffe1d6; }
+  .ib { width: 40px; height: 40px; border-radius: 20px; border: 0; background: rgba(255, 255, 255, .15); color: #fff; display: grid; place-items: center; flex: none; }
+  .ib:active { background: rgba(255, 255, 255, .28); }
+  .ib svg { width: 20px; height: 20px; }
+  .spin svg { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ptr {
+    position: fixed; z-index: 35; top: calc(var(--st) + 62px); left: 50%; width: 38px; height: 38px; margin-left: -19px; border-radius: 19px;
+    background: var(--card); color: var(--accent); box-shadow: 0 4px 16px rgba(0, 0, 0, .16); display: grid; place-items: center;
+    transform: translateY(-80px); opacity: 0;
+  }
+  .ptr svg { width: 20px; height: 20px; }
+  .pend {
+    position: fixed; z-index: 39; top: calc(var(--st) + 62px); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px);
+    display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 0; border-radius: 17px;
+    background: rgba(24, 24, 30, .92); color: #fff; font-size: 13px; font-weight: 650; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); white-space: nowrap; overflow: hidden;
+  }
+
+  /* ---------- Tổng quan ---------- */
+  .hero { position: relative; overflow: hidden; padding: 8px 18px 62px; color: #fff; background: linear-gradient(170deg, var(--brand) 0%, var(--brand2) 100%); border-radius: 0 0 30px 30px; }
+  .hero .deco { position: absolute; right: -18px; top: 6px; width: 150px; height: 150px; opacity: .1; pointer-events: none; }
+  .hl { display: flex; align-items: center; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 13px; background: rgba(255, 255, 255, .18); font-size: 13px; font-weight: 650; white-space: nowrap; }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: #fde68a; }
+  .pill.run i { background: #4ade80; box-shadow: 0 0 0 3px rgba(74, 222, 128, .28); }
+  .pill.off i { background: #fecaca; }
+  .hv { margin-left: auto; font-size: 12.5px; opacity: .8; white-space: nowrap; }
+  .hero .big { margin: 12px 0 2px; font-size: 36px; line-height: 1.1; font-weight: 800; letter-spacing: -.03em; }
+  .hero .lbl { font-size: 14px; opacity: .9; min-height: 20px; }
+  .runbtn { margin-top: 14px; height: 46px; padding: 0 22px; border: 0; border-radius: 23px; background: #fff; color: #c2410c; font-size: 16px; font-weight: 750; display: inline-flex; align-items: center; gap: 9px; box-shadow: 0 6px 18px rgba(0, 0, 0, .16); }
+  .runbtn svg { width: 17px; height: 17px; }
+  .runbtn.stop { color: #dc2626; }
+  .runbtn:disabled { opacity: .75; }
+  .runbtn:active { transform: scale(.97); }
+  .subs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
+  .subs b { display: block; font-size: 16px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .subs span { display: block; font-size: 12px; opacity: .82; white-space: nowrap; }
+  .tiles { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: -44px 16px 0; }
+  .tile { min-width: 0; text-align: left; border: 0; border-radius: 18px; padding: 13px 14px 12px; background: var(--card); box-shadow: var(--shadow); color: inherit; }
+  .tile:active { transform: scale(.985); }
+  .tile .h { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--mute); white-space: nowrap; overflow: hidden; }
+  .tile .h i { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--tb); color: var(--tc); flex: none; }
+  .tile .h i svg { width: 16px; height: 16px; }
+  .tile .v { margin-top: 9px; font-size: 20px; font-weight: 750; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .tile .v.warn { color: var(--warn); } .tile .v.pos { color: var(--up); }
+  .tile .s { margin-top: 1px; font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .banner { display: flex; gap: 10px; align-items: flex-start; margin: 14px 16px 0; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--warn); font-size: 13.5px; font-weight: 550; line-height: 1.4; }
+  .banner svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+  .banner.bad { background: var(--down-soft); color: var(--down); }
+  .btnrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 16px; }
+  .btnrow .btn { margin-top: 0; height: 46px; font-size: 14.5px; }
+  .guide { font-size: 14.5px; line-height: 1.5; }
+  .guide ol { margin: 8px 0 6px; padding-left: 20px; } .guide li { margin: 6px 0; }
+
+  /* ---------- khối chung ---------- */
+  .sh { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 24px 20px 9px; }
+  .sh h2 { margin: 0; font-size: 20px; font-weight: 750; letter-spacing: -.015em; }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 15px; font-weight: 600; }
+  .card { margin: 0 16px 12px; padding: 14px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); }
+  .cap { margin-top: 8px; font-size: 12.5px; color: var(--mute); line-height: 1.4; }
+  .foot { margin: 18px 24px 6px; text-align: center; font-size: 12px; color: var(--mute); line-height: 1.6; }
+  .inset { margin: 0 16px 12px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+  .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+  .seg.full { display: flex; } .seg.full button { flex: 1; padding: 8px 6px; }
+
+  /* ---------- công tắc, dòng cài đặt ---------- */
+  .rows { padding: 0; overflow: hidden; }
+  .rw { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .rw + .rw::before { content: ''; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--line); transform: scaleY(.5); transform-origin: top; }
+  .rw.col { flex-direction: column; align-items: stretch; gap: 9px; }
+  .ri { width: 32px; height: 32px; border-radius: 9px; flex: none; display: grid; place-items: center; background: var(--tb); color: var(--tc); }
+  .ri svg { width: 18px; height: 18px; }
+  .rx { flex: 1; min-width: 0; }
+  .rx b { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; }
+  .rx small { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12.5px; color: var(--mute); line-height: 1.35; }
+  .sw { position: relative; width: 51px; height: 31px; flex: none; padding: 0; border: 0; border-radius: 16px; background: var(--swoff); transition: background .2s; }
+  .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .22); transition: transform .2s; }
+  .sw.on { background: var(--up); }
+  .sw.on::after { transform: translateX(20px); }
+  .sw.wait { opacity: .5; }
+  .ni { width: 108px; height: 38px; padding: 0 10px; flex: none; border: 1.5px solid transparent; border-radius: 10px; background: var(--fill); text-align: right; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; font-variant-numeric: tabular-nums; }
+  .ni:focus { border-color: var(--accent); background: var(--card); }
+  .ni.bad { border-color: var(--down); }
+
+  /* ---------- danh sách ---------- */
+  .list { margin: 0 16px 12px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  .it { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; -webkit-touch-callout: none; }
+  .it + .it::before { content: ''; position: absolute; top: 0; left: 66px; right: 0; height: 1px; background: var(--line); transform: scaleY(.5); transform-origin: top; }
+  .it:active { background: var(--fill); }
+  .it.static { cursor: default; } .it.static:active { background: none; }
+  .it.sel { background: var(--accent-soft); }
+  .av { position: relative; width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; background: var(--ab); color: var(--ac); }
+  .av svg { width: 22px; height: 22px; }
+  .av .mk { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 7px; border: 2.5px solid var(--card); }
+  .chk { width: 40px; height: 40px; flex: none; display: grid; place-items: center; }
+  .chk i { width: 26px; height: 26px; border-radius: 13px; border: 2px solid var(--axis); display: grid; place-items: center; color: transparent; }
+  .chk i svg { width: 15px; height: 15px; }
+  .chk.on i { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
+  .mid { flex: 1; min-width: 0; }
+  .nm { font-size: 15px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .mt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 5px; font-size: 12.5px; color: var(--mute); }
+  .rt { flex: none; max-width: 42%; text-align: right; }
+  .pv { font-size: 15px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ps { margin-top: 3px; font-size: 12px; color: var(--mute); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bd { display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 7px; border-radius: 7px; font-size: 11.5px; font-weight: 650; white-space: nowrap; background: var(--fill); color: var(--ink2); }
+  .bd svg { width: 12px; height: 12px; }
+  .bd.up { background: var(--up-soft); color: var(--up); } .bd.down { background: var(--down-soft); color: var(--down); }
+  .bd.warn { background: var(--warn-soft); color: var(--warn); } .bd.ok { background: var(--ok-soft); color: var(--ok); }
+  .bd.acc { background: var(--accent-soft); color: var(--accent); } .bd.vio { background: var(--vio-soft); color: var(--vio); } .bd.blue { background: var(--blue-soft); color: var(--blue); }
+  .gem { background: var(--gb); color: var(--gc); }
+  .an { font-size: 12px; color: var(--mute); white-space: nowrap; }
+  .dh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 18px 22px 7px; font-size: 13px; font-weight: 650; color: var(--mute); }
+  .empty { padding: 40px 28px; text-align: center; color: var(--mute); font-size: 14.5px; }
+  .empty svg { display: block; width: 44px; height: 44px; margin: 0 auto 12px; opacity: .45; }
+  .empty .btn { max-width: 260px; margin-left: auto; margin-right: auto; }
+  .okrow { display: flex; align-items: center; gap: 10px; color: var(--mute); font-size: 14.5px; }
+  .okrow svg { width: 22px; height: 22px; color: var(--up); }
+  .more { height: 40px; }
+
+  /* ---------- Bán C5 ---------- */
+  .pr1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pl { font-size: 15px; font-weight: 650; }
+  .step { display: flex; align-items: center; border-radius: 12px; background: var(--fill); overflow: hidden; }
+  .step .sb { width: 40px; height: 42px; border: 0; background: none; font-size: 22px; font-weight: 600; color: var(--accent); }
+  .step .sb:active { background: var(--fill); }
+  .step input { width: 66px; height: 42px; border: 0; padding: 0; background: none; text-align: center; font-size: 19px; font-weight: 750; outline: none; font-variant-numeric: tabular-nums; -webkit-appearance: none; appearance: none; }
+  .pctc .btn { margin-top: 12px; height: 46px; }
+  .pctc .rw { margin: 12px -14px -14px; border-top: 1px solid var(--line); }
+  .tools { display: flex; gap: 8px; padding: 14px 16px 10px; }
+  .tools.t2 { padding-top: 0; }
+  .search { flex: 1; position: relative; min-width: 0; }
+  .search svg { position: absolute; left: 11px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); color: var(--mute); pointer-events: none; }
+  .search input { width: 100%; height: 40px; padding: 0 12px 0 35px; border: 0; border-radius: 12px; background: var(--fill); font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
+  .sel2 { position: relative; flex: 1; min-width: 0; }
+  .sel2 svg { position: absolute; left: 10px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--ink2); pointer-events: none; }
+  .sel2 select { width: 100%; height: 40px; padding: 0 10px 0 32px; border: 0; border-radius: 12px; background: var(--fill); font-size: 14px; font-weight: 600; color: var(--ink2); -webkit-appearance: none; appearance: none; outline: none; text-overflow: ellipsis; }
+  .tbtn { flex: none; height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--fill); color: var(--accent); font-size: 14.5px; font-weight: 650; white-space: nowrap; }
+  .tbtn.on { background: var(--accent); color: var(--onaccent); }
+  .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 16px 12px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 33px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: var(--card); color: var(--ink2); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .chip b { font-size: 12px; font-weight: 650; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--onaccent); }
+  .chip.on b { color: inherit; opacity: .8; }
+  .sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 16px 12px; padding: 12px 14px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+  .sum span { display: block; font-size: 12px; color: var(--mute); white-space: nowrap; }
+  .sum b { display: block; font-size: 15.5px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .sum small { display: block; font-size: 11.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .selbar { position: fixed; left: 8px; right: 8px; bottom: calc(var(--sb) + 64px); z-index: 45; padding: 10px 10px 8px; border-radius: 20px; background: var(--card); box-shadow: 0 10px 34px rgba(0, 0, 0, .22); border: .5px solid var(--line); }
+  .sbh { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px 8px; font-size: 14px; }
+  .sba { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .sba button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 6px; border: 0; border-radius: 12px; background: var(--card2); color: var(--accent); font-size: 11px; font-weight: 650; white-space: nowrap; }
+  .sba button svg { width: 20px; height: 20px; }
+  .sba button.bad { color: var(--down); }
+  .sba button:disabled { opacity: .35; }
+
+  /* ---------- Nhật ký ---------- */
+  .ll { position: relative; display: flex; gap: 10px; padding: 9px 14px; font-size: 13px; line-height: 1.45; }
+  .ll + .ll::before { content: ''; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--line); transform: scaleY(.5); transform-origin: top; }
+  .ll time { flex: none; width: 60px; color: var(--mute); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .ll span { min-width: 0; word-break: break-word; }
+  .ll.err span { color: var(--down); } .ll.warn span { color: var(--warn); } .ll.ok span { color: var(--up); } .ll.ph span { color: var(--vio); }
+
+  /* ---------- thanh dưới ---------- */
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end;
+    padding: 6px 4px calc(var(--sb) + 5px); background: var(--tabbg); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px);
+    border-top: .5px solid var(--line);
+  }
+  .tb { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 0 1px; border: 0; background: none; color: var(--mute); font-size: 10.5px; font-weight: 600; }
+  .tb svg { width: 25px; height: 25px; }
+  .tb.on { color: var(--accent); }
+  .tb .dot { position: absolute; top: -3px; left: calc(50% + 5px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; border: 2px solid var(--bg); background: var(--down); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+
+  /* ---------- bảng trượt ---------- */
+  .ov { position: fixed; inset: 0; z-index: 70; background: var(--overlay); opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .ov.on { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 71; display: flex; flex-direction: column; max-height: calc(100% - var(--st) - 20px);
+    padding-bottom: var(--sb); border-radius: 22px 22px 0 0; background: var(--sheet); box-shadow: 0 -10px 40px rgba(0, 0, 0, .18);
+    transform: translateY(104%); transition: transform .34s cubic-bezier(.2, .9, .25, 1); visibility: hidden;
+  }
+  .sheet.on { transform: translateY(0); visibility: visible; }
+  .sheet.drag { transition: none; }
+  .grab { padding: 8px 0 2px; touch-action: none; } .grab i { display: block; width: 38px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--line); }
+  .shh { display: flex; align-items: center; gap: 10px; padding: 4px 16px 10px; touch-action: none; }
+  .shh h3 { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -.01em; }
+  .x { width: 32px; height: 32px; border: 0; border-radius: 16px; display: grid; place-items: center; flex: none; background: var(--fill); color: var(--mute); }
+  .x svg { width: 15px; height: 15px; }
+  .shb { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 16px 18px; }
+  .dname { font-size: 19px; font-weight: 750; line-height: 1.3; letter-spacing: -.01em; }
+  .dsub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; }
+  .dpl { padding: 14px; border-radius: 16px; background: var(--card2); }
+  .dpl .l { font-size: 13px; color: var(--mute); font-weight: 550; }
+  .dpl .v { margin-top: 2px; font-size: 28px; font-weight: 800; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+  .dpl .s { margin-top: 2px; font-size: 13px; color: var(--mute); }
+  .kvs { margin: 10px 0 4px; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 11px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .kv > span { color: var(--mute); flex: none; }
+  .kv b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; word-break: break-all; }
+  .kv small { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--mute); word-break: normal; }
+  .notes { margin-top: 14px; }
+  .notes h4 { margin: 0 2px 6px; font-size: 13px; font-weight: 650; color: var(--mute); }
+  .note { padding: 10px 12px; border-radius: 12px; background: var(--card2); font-size: 13.5px; color: var(--ink2); word-break: break-word; }
+  .acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+  .act { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; border: 0; border-radius: 14px; background: var(--card2); color: var(--accent); font-size: 12.5px; font-weight: 650; text-align: center; }
+  .act svg { width: 22px; height: 22px; }
+  .act.bad { color: var(--down); }
+  .act:disabled { opacity: .35; }
+  .plist { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--card2); font-size: 13.5px; line-height: 1.5; color: var(--ink2); max-height: 36vh; overflow-y: auto; }
+  .plist div + div { margin-top: 4px; }
+  .askb p { margin: 0 0 6px; font-size: 15px; line-height: 1.45; color: var(--ink2); }
+  .ck { display: flex; gap: 10px; align-items: flex-start; margin: 14px 2px 0; font-size: 14.5px; line-height: 1.4; }
+  .ck input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--accent); }
+  .fld { margin: 12px 0 0; }
+  .fld > label { display: block; margin: 0 2px 6px; font-size: 13px; font-weight: 600; color: var(--mute); }
+  .fld input {
+    width: 100%; height: 48px; padding: 0 14px; border: 1.5px solid transparent; border-radius: 13px; outline: none; background: var(--fill); font-size: 16px;
+    -webkit-appearance: none; appearance: none;
+  }
+  .fld input:focus { border-color: var(--accent); background: var(--card); }
+  .hint { margin: 6px 2px 0; font-size: 12.5px; color: var(--mute); }
+  .pw { position: relative; } .pw input { padding-right: 48px; }
+  .eye { position: absolute; right: 4px; top: 4px; width: 40px; height: 40px; border: 0; border-radius: 10px; background: none; color: var(--mute); display: grid; place-items: center; }
+  .eye svg { width: 20px; height: 20px; }
+  .btn { width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--accent); color: var(--onaccent); font-size: 16px; font-weight: 700; }
+  .btn:active { filter: brightness(.94); }
+  .btn:disabled { opacity: .5; }
+  .btn svg { width: 20px; height: 20px; }
+  .btn.sec { background: var(--fill); color: var(--ink); }
+  .btn.warn { background: var(--down); color: #fff; }
+  .msg { margin: 10px 2px 0; font-size: 13.5px; } .msg.bad { color: var(--down); } .msg.ok { color: var(--up); }
+  .msg:empty { display: none; }
+  .fine { margin: 14px 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
+  .okline { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 13px; background: var(--up-soft); color: var(--up); font-size: 14px; font-weight: 600; }
+
+  /* ---------- kết nối lần đầu ---------- */
+  .setup { position: fixed; inset: 0; z-index: 80; overflow-y: auto; background: var(--bg); padding-bottom: calc(var(--sb) + 24px); }
+  .sutop { padding: calc(var(--st) + 36px) 28px 70px; text-align: center; color: #fff; background: linear-gradient(170deg, var(--brand), var(--brand2)); border-radius: 0 0 32px 32px; }
+  .sutop img { width: 78px; height: 78px; border-radius: 19px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+  .sutop h2 { margin: 16px 0 6px; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+  .sutop p { margin: 0 auto; max-width: 330px; font-size: 15px; opacity: .9; }
+  .sucard { margin: -46px 16px 0; padding: 18px 16px 16px; border-radius: 22px; background: var(--card); box-shadow: 0 10px 40px rgba(16, 16, 24, .1); position: relative; }
+  .sucard .btn:first-child { margin-top: 0; }
+  .or { display: flex; align-items: center; gap: 10px; margin: 16px 0 2px; color: var(--mute); font-size: 12.5px; }
+  .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+  /* ---------- thông báo nhanh ---------- */
+  .toast {
+    position: fixed; z-index: 95; left: 50%; top: calc(var(--st) + 64px); max-width: calc(100vw - 32px); padding: 11px 16px; border-radius: 14px;
+    background: rgba(24, 24, 30, .94); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 10px 28px rgba(0, 0, 0, .25);
+    transform: translate(-50%, -14px); opacity: 0; transition: opacity .22s, transform .22s; pointer-events: none;
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  body.pending .toast { top: calc(var(--st) + 104px); }
+  .toast.bad { background: #c9353b; }
+
+  @media (min-width: 700px) {
+    main, .tiles { max-width: 680px; margin-left: auto; margin-right: auto; }
+    .tiles { margin-top: -44px; }
+    .sheet { left: 50%; right: auto; width: 560px; margin-left: -280px; }
+    .selbar { left: 50%; right: auto; width: 600px; margin-left: -300px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="ttl"><h1 id="title">C5 tự bán</h1><span class="st" id="status"></span></div>
+  <button class="ib" id="btnRefresh" aria-label="Cập nhật"><i data-ic="refresh"></i></button>
+</header>
+<div class="ptr" id="ptr"><i data-ic="refresh"></i></div>
+<button class="pend" id="pendBar" hidden></button>
+
+<main>
+  <section class="view" id="v-home"></section>
+
+  <section class="view" id="v-sell" hidden>
+    <div id="sellTop" style="margin-top:14px"></div>
+    <div class="tools">
+      <label class="search"><i data-ic="search"></i><input id="qSell" type="search" placeholder="Tìm tên món, acc, assetId…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
+      <button class="tbtn" id="btnSel" type="button">Chọn</button>
+    </div>
+    <div class="tools t2">
+      <label class="sel2"><i data-ic="user"></i><select id="accSell" aria-label="Acc"></select></label>
+      <label class="sel2"><i data-ic="sort"></i><select id="sortSell" aria-label="Sắp xếp">
+        <option value="def">Mặc định</option><option value="price">Giá cao</option><option value="diff">Lệch nhiều</option><option value="name">Tên A–Z</option>
+      </select></label>
+      <button class="tbtn" id="btnMin" type="button"></button>
+    </div>
+    <div class="chips" id="chSell"></div>
+    <div id="sumSell"></div>
+    <div id="lsSell"></div>
+  </section>
+
+  <section class="view" id="v-log" hidden></section>
+  <section class="view" id="v-cfg" hidden></section>
+</main>
+
+<div class="selbar" id="selbar" hidden></div>
+
+<nav class="tabs" id="tabs">
+  <button class="tb on" data-tab="home"><i data-ic="gauge"></i><span>Tổng quan</span><b class="dot" id="homeDot" hidden></b></button>
+  <button class="tb" data-tab="sell"><i data-ic="tag"></i><span>Bán C5</span></button>
+  <button class="tb" data-tab="log"><i data-ic="list"></i><span>Nhật ký</span><b class="dot" id="logDot" hidden></b></button>
+  <button class="tb" data-tab="cfg"><i data-ic="sliders"></i><span>Cấu hình</span></button>
+</nav>
+
+<div class="ov" id="ov"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="grab" id="grab"><i></i></div>
+  <div class="shh" id="shHead"><h3 id="shTitle"></h3><button class="x" id="shClose" aria-label="Đóng"><i data-ic="x"></i></button></div>
+  <div class="shb" id="shBody"></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="setup" id="setup" hidden>
+  <div class="sutop">
+    <img src="icon-192.png" alt="">
+    <h2>C5 tự bán</h2>
+    <p>Bật / tắt tự giao hàng, xác nhận trade và chỉnh giá bán C5 của app trên máy tính, ngay trên điện thoại.</p>
+  </div>
+  <div class="sucard">
+    <button class="btn sec" id="suPaste" type="button"><i data-ic="paste"></i>Dán mã cài đặt</button>
+    <div class="or">hoặc nhập tay</div>
+    <div class="fld"><label for="suUrl">Link Apps Script (đuôi /exec)</label>
+      <input id="suUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div class="fld"><label for="suKey">Mã bí mật</label>
+      <div class="pw"><input id="suKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="SECRET trong script"><button class="eye" type="button" data-eye="suKey" aria-label="Hiện mã"><i data-ic="eye"></i></button></div></div>
+    <div class="msg" id="suMsg"></div>
+    <button class="btn" id="suGo" type="button">Kết nối</button>
+    <p class="fine">Mã cài đặt giống app Sổ lãi lỗ: trên máy tính, app C5 tự bán → Cấu hình → "Chép mã cài app điện thoại" hoặc "Gửi mã qua Telegram". Link và mã bí mật chỉ lưu trên điện thoại này.</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const APP_V = '1.0';
+  const DEMO = /[?&]demo\b/.test(location.search);   // chỉ để thử giao diện trên máy tính (cần tệp demo.js)
+  const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
+  const LS = { cfg: 'c5m.cfg', data: 'c5m.data', ui: 'c5m.ui', theme: 'c5m.theme', pend: 'c5m.pend' };
+  const store = {
+    get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { } },
+  };
+  const PARTS = ['status', 'rows', 'orders', 'log', 'cfg', 'acks'];
+
+  // ---------- biểu tượng ----------
+  const P = (d, w) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const I = {
+    gauge: P('<path d="M3.8 16.5a8.5 8.5 0 1 1 16.4 0"/><path d="M12 15l3.6-4.6"/><circle cx="12" cy="15.6" r="1.4"/><path d="M5 20h14"/>'),
+    tag: P('<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.4 6.4a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.6"/>'),
+    list: P('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>', 2.4),
+    sliders: P('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', 2.1),
+    refresh: P('<path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v5h-5"/>', 2.2),
+    search: P('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>', 2.2),
+    sort: P('<path d="M7 5v14M3.5 15.5L7 19l3.5-3.5M17 19V5M13.5 8.5L17 5l3.5 3.5"/>', 2),
+    user: P('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>'),
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.8v14.4a1 1 0 0 0 1.5.86l11.2-7.2a1 1 0 0 0 0-1.72L9 3.94a1 1 0 0 0-1.5.86z" fill="currentColor"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor"/></svg>',
+    truck: P('<path d="M3 6h11v10H3z"/><path d="M14 9.5h4l3 3.2V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>'),
+    shield: P('<path d="M12 3l7.5 2.8v5.7c0 4.3-3.2 8-7.5 9-4.3-1-7.5-4.7-7.5-9V5.8z"/><path d="M8.6 12.1l2.4 2.4 4.4-4.6"/>'),
+    unlist: P('<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.4 6.4a1.4 1.4 0 0 1-2 0z"/><path d="M9 9.5l5.5 5.5M14.5 9.5L9 15"/>'),
+    table: P('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>'),
+    zap: P('<path d="M13 2.5L4.5 13.5H12l-1 8 8.5-11H12z"/>'),
+    send: P('<path d="M21 3L10 14"/><path d="M21 3l-6.5 18-4.5-7-7-4.5z"/>'),
+    percent: P('<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>'),
+    undo: P('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+    lock: P('<rect x="5" y="11" width="14" height="10" rx="2.2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>'),
+    ban: P('<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>'),
+    check: P('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.6),
+    checkc: P('<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/>', 2),
+    x: P('<path d="M6 6l12 12M18 6L6 18"/>', 2.6),
+    alert: P('<path d="M12 4l9 16H3l9-16z"/><path d="M12 10v4.5M12 17.6v.1"/>', 2.2),
+    copy: P('<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>'),
+    paste: P('<rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9.5 4V3h5v1"/><path d="M9.5 10h5M9.5 14h5"/>'),
+    eye: P('<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+    eyeoff: P('<path d="M3 3l18 18"/><path d="M10.6 6.1c.5-.1.9-.1 1.4-.1 6 0 9.5 6 9.5 6a17 17 0 0 1-2.6 3.3M6.6 7.3A16.4 16.4 0 0 0 2.5 12S6 18 12 18c1.6 0 3-.4 4.3-1"/>'),
+    trash: P('<path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.8 12.2a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5L17.5 7"/>'),
+    link: P('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+    pc: P('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+    box: P('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>'),
+    select: P('<rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M8.5 12.2l2.5 2.5 4.6-4.8"/>'),
+    clock: P('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 2.2),
+  };
+  // Biểu tượng loại vật phẩm (giống app Sổ lãi lỗ).
+  const CAT = {
+    knife: P('<path d="M20.3 3.7c-3.6.6-8.4 4.4-11.4 8.6l2.8 2.8c4.2-3 8-7.8 8.6-11.4z"/><path d="M8.2 13.4l2.4 2.4"/><path d="M7.4 14.9l-3.6 3.6a1.4 1.4 0 0 0 2 2l3.6-3.6"/>'),
+    glove: P('<path d="M8 21v-5.4L5.6 12.1a1.4 1.4 0 0 1 2.2-1.7L9 11.8V5.5a1.3 1.3 0 0 1 2.6 0v5.2V4.4a1.3 1.3 0 0 1 2.6 0v6.3V5.6a1.3 1.3 0 0 1 2.6 0V11.5V8.2a1.3 1.3 0 0 1 2.6 0V14a7 7 0 0 1-7 7z"/>', 1.8),
+    rifle: P('<path d="M2.5 10.5h12.5l1.4-1.8h5.1v3l-4.3.9-1 2.3h-2.6l-.9 4.4H9.7l.9-4.4H6.3l-1.6 1.6H2.5z"/>', 1.8),
+    pistol: P('<path d="M3.5 6.5h16.5a.9.9 0 0 1 .9.9v3.3a.9.9 0 0 1-.9.9h-7.3l-1 2.6H9l-1.4 5.3H4.3l1.6-6.3-2.4-1.7z"/>', 1.8),
+    sniper: P('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.4"/><path d="M12 2.5v4.2M12 17.3v4.2M2.5 12h4.2M17.3 12h4.2"/>', 1.9),
+    smg: P('<path d="M3 9.5h11.5l1.5-1.6h4.5v3.4l-3.5.6-.9 2.1H13l-1.3 5.5H9l1.2-5.5H7l-1.5 2H3z"/><path d="M14 13.6v3.4"/>', 1.8),
+    other: P('<rect x="3.5" y="7" width="17" height="13" rx="2.2"/><path d="M8.5 7V5.3a1.8 1.8 0 0 1 1.8-1.8h3.4a1.8 1.8 0 0 1 1.8 1.8V7"/><path d="M3.5 12.5h17"/>', 1.9),
+  };
+  const TINT = {
+    knife: ['rgba(124,58,237,.13)', '#7c3aed'], glove: ['rgba(13,148,136,.14)', '#0d9488'], rifle: ['rgba(234,88,12,.13)', '#ea580c'],
+    pistol: ['rgba(37,99,235,.13)', '#2563eb'], sniper: ['rgba(220,38,38,.12)', '#dc2626'], smg: ['rgba(202,138,4,.15)', '#b57d03'], other: ['rgba(100,116,139,.15)', '#64748b'],
+  };
+  const GEM = {
+    Ruby: ['rgba(225,29,72,.14)', '#e11d48'], Sapphire: ['rgba(37,99,235,.14)', '#2563eb'], Emerald: ['rgba(5,150,105,.15)', '#059669'],
+    'Black Pearl': ['rgba(109,40,217,.15)', '#6d28d9'], Phase: ['rgba(147,51,234,.13)', '#9333ea'],
+  };
+  // Màu dấu đầu dòng giống app máy tính: % chung, % riêng, cố định / giữ giá, không bán, hold.
+  const MK = { common: '#0d9488', custom: '#7c3aed', manual: '#94a3b8', stop: '#dc2626', hold: '#2563eb' };
+  function paintIcons(root) { (root || document).querySelectorAll('i[data-ic]').forEach(el => { el.outerHTML = I[el.dataset.ic] || ''; }); }
+
+  // ---------- định dạng ----------
+  const num = (x, d) => Number(x || 0).toLocaleString('vi-VN', { maximumFractionDigits: d == null ? 2 : d });
+  const cny = n => '¥' + num(n, 2);
+  const r2 = v => Math.round(v * 100) / 100;
+  const pctS = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  const hm = ms => { const d = new Date(ms); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+  const hms = ms => hm(ms) + ':' + pad2(new Date(ms).getSeconds());
+  function when(ms) { if (!ms) return '—'; const d = new Date(ms); return d.toDateString() === new Date().toDateString() ? hm(ms) : pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + hm(ms); }
+  function ago(ms) { const s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return s + ' giây'; const m = Math.round(s / 60); if (m < 60) return m + ' phút'; const h = Math.floor(m / 60); return h < 48 ? h + ' giờ' : Math.floor(h / 24) + ' ngày'; }
+  function left(ms) { if (ms <= 1000) return 'ngay'; const s = Math.round(ms / 1000), m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + ' giờ ' + (m % 60) + ' phút' : m + ':' + pad2(s % 60); }
+  // Số kiểu Việt: "97,5", "1.000", "3,98".
+  function parseDecimal(s) {
+    s = String(s || '').trim().replace(/\s+/g, '').replace(/^¥/, '');
+    if (!s) return null;
+    if (!/^\d[\d.,]*$/.test(s)) return NaN;
+    const dot = s.indexOf('.') >= 0, com = s.indexOf(',') >= 0;
+    if (dot && com) s = s.replace(/\./g, '').replace(',', '.');
+    else if (com) s = /^\d{1,3}(,\d{3})+$/.test(s) && !/^\d,/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+    else if (dot && /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    return Number(s);
+  }
+
+  // ---------- tên, Phase, loại món ----------
+  const PHASE = /\s*(?:-\s*|\(\s*)?(Phase\s*\d|Ruby|Sapp?hire|Black\s*Pearl|Em[ae]r?ald)\s*\)?\s*$/i;
+  function phaseName(p) {
+    const s = p.toLowerCase();
+    return s.startsWith('phase') ? 'Phase ' + (s.match(/\d/) || [''])[0] : s.startsWith('sap') ? 'Sapphire' : s.startsWith('em') ? 'Emerald' : s.startsWith('black') ? 'Black Pearl' : 'Ruby';
+  }
+  function splitPhase(name) {
+    const n = String(name).trim(), m = PHASE.exec(n);
+    if (!m || !/doppler/i.test(n)) return { bas: n, ph: null };
+    return { bas: n.slice(0, m.index).trim(), ph: phaseName(m[1]) };
+  }
+  function catOf(name) {
+    const n = String(name).toLowerCase().replace(/^(stattrak™|souvenir)\s+/, '').replace(/^★\s*(stattrak™\s+)?/, '★ ');
+    if (/gloves|hand wraps/.test(n)) return 'glove';
+    if (n.startsWith('★')) return 'knife';
+    if (/^(awp|ssg 08|scar-20|g3sg1)\b/.test(n)) return 'sniper';
+    if (/^(ak-47|m4a4|m4a1-s|famas|galil ar|aug|sg 553)\b/.test(n)) return 'rifle';
+    if (/^(glock-18|usp-s|p2000|p250|five-seven|tec-9|cz75-auto|desert eagle|dual berettas|r8 revolver)\b/.test(n)) return 'pistol';
+    if (/^(mac-10|mp9|mp7|mp5-sd|ump-45|p90|pp-bizon|nova|xm1014|mag-7|sawed-off|m249|negev)\b/.test(n)) return 'smg';
+    return 'other';
+  }
+  const gemTint = ph => ph ? (GEM[ph] || GEM.Phase) : null;
+  function phaseBadge(ph) { const t = gemTint(ph); return t ? '<span class="bd gem" style="--gb:' + t[0] + ';--gc:' + t[1] + '">' + esc(ph) + '</span>' : ''; }
+
+  // ---------- trạng thái ----------
+  const ui = store.get(LS.ui, {}) || {};
+  const S = {
+    d: {}, have: {}, items: [], at: 0, skew: 0, v: 0, tab: ui.tab || 'home', loading: false, err: null, scroll: {}, dirty: { sell: 1, log: 1, cfg: 1 },
+    sell: { q: '', view: ui.view || 'all', acc: '', sort: ui.sort || 'def', limit: 80 }, shown: [],
+    sel: new Set(), selMode: false, lp: 0, logf: 'all', logSeen: ui.logSeen || 0,
+    pend: store.get(LS.pend, []) || [], pctDraft: null, cfgDirty: false,
+  };
+  const saveUi = () => store.set(LS.ui, { tab: S.tab, view: S.sell.view, sort: S.sell.sort, logSeen: S.logSeen });
+  const savePend = () => store.set(LS.pend, S.pend);
+  const D = () => S.d;
+  const st = () => S.d.status || null;
+  const nowS = () => Date.now() + S.skew;                    // giờ theo Apps Script
+  const pcAge = () => { const s = st(); return s && s.at ? nowS() - s.at : Infinity; };
+  const online = () => pcAge() < 50000;                     // máy tính gửi ~15 giây/lần
+  const pendOf = type => { for (let i = S.pend.length - 1; i >= 0; i--) if (S.pend[i].type === type) return S.pend[i]; return null; };
+  function swState(k) { const p = pendOf(k); return p ? { on: !!p.on, wait: true } : { on: !!(st() || {})[k], wait: false }; }
+  const curPct = () => { const p = pendOf('pct'); return p ? p.v : (st() || {}).pct || 100; };
+  const minPrice = () => (S.d.cfg || {}).showMinPrice || 0;
+
+  function toItem(r) {
+    const sp = splitPhase(r.n || '?');
+    const x = Object.assign({}, r, { n: r.n || '?', bas: sp.bas, ph: sp.ph, cat: catOf(r.n || ''), y: Number(r.y) || 0, c: Number(r.c) || 0, t: Number(r.t) || 0, fx: Number(r.fx) || 0 });
+    x.mk = x.ns ? 'stop' : (x.fx > 0 || x.man) ? 'manual' : x.cp ? 'custom' : x.kind === 'held' ? 'hold' : 'common';
+    x.diff = x.c > 0 && x.t > 0 ? (x.t / x.c - 1) * 100 : null;
+    x.need = x.c > 0 && x.t > 0 && Math.abs(x.t - x.c) >= 0.005;
+    x.price = x.y > 0 ? x.y : x.c > 0 ? x.c : x.fx;          // giá để lọc "giá ≥" (như máy tính)
+    return x;
+  }
+  // Ghép phần dữ liệu mới: phần không gửi (undefined) = chưa đổi; null = hết hạn trên Apps Script (giữ bản cũ, lần sau tải lại).
+  function merge(r) {
+    const ch = {};
+    PARTS.forEach(p => {
+      if (r[p] === undefined) return;
+      if (r[p] === null) { delete S.have[p]; return; }
+      S.d[p] = r[p]; S.have[p] = (r.t || {})[p] || ''; ch[p] = 1;
+    });
+    S.d.queued = r.queued || [];
+    S.skew = (r.now || Date.now()) - Date.now();
+    S.at = Date.now(); S.v = r.v || S.v;
+    if (ch.rows || ch.cfg) {
+      S.items = (S.d.rows || []).map(toItem);
+      const keys = new Set(S.items.map(x => x.k));
+      S.sel.forEach(k => { if (!keys.has(k)) S.sel.delete(k); });
+    }
+    return ch;
+  }
+
+  // ---------- gọi Apps Script ----------
+  const cfg = () => store.get(LS.cfg, null);
+  async function api(action, extra) {
+    if (DEMO) return demoApi(action, extra);
+    const c = cfg();
+    if (!c || !c.url || !c.key) throw Object.assign(new Error('Chưa kết nối Apps Script'), { code: 'nocfg' });
+    return call(c, action, extra);
+  }
+  async function call(c, action, extra) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 45000);
+    let res, txt;
+    try {
+      res = await fetch(c.url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, cache: 'no-store', redirect: 'follow', signal: ctl.signal,
+        body: JSON.stringify(Object.assign({ action: action, secret: c.key }, extra || {})),
+      });
+      txt = await res.text();
+    } catch (e) {
+      throw Object.assign(new Error(e.name === 'AbortError' ? 'Apps Script phản hồi quá lâu, thử lại sau' : navigator.onLine === false ? 'Mất mạng' : 'Không kết nối được tới Apps Script (kiểm tra link)'), { code: 'net' });
+    } finally { clearTimeout(timer); }
+    let j = null;
+    try { j = JSON.parse(txt); } catch (e) { }
+    if (!j) throw Object.assign(new Error(res.ok ? 'Link không phải Apps Script (/exec) hoặc chưa triển khai cho "Bất kỳ ai"' : 'Apps Script báo lỗi HTTP ' + res.status), { code: 'bad' });
+    if (!j.ok) throw Object.assign(new Error(friendly(j.reason)), { code: j.reason });
+    return j;
+  }
+  function friendly(r) {
+    r = String(r || '');
+    if (/sai mã bí mật/i.test(r)) return 'Sai mã bí mật';
+    if (/chưa hiểu việc/i.test(r)) return 'Script trên bảng là bản cũ: dán C5BanHang.gs v9 rồi tạo "Phiên bản mới"';
+    return r || 'Apps Script báo lỗi';
+  }
+
+  // ---------- tải trạng thái (15 giây/lần khi đang mở app, 4 giây/lần khi có lệnh đang chờ) ----------
+  let pollT = 0;
+  function schedule() {
+    clearTimeout(pollT);
+    if (document.hidden || (!cfg() && !DEMO)) return;
+    pollT = setTimeout(() => load(false), S.pend.length ? 4000 : 15000);
+  }
+  async function load(manual) {
+    if (S.loading) return;
+    S.loading = true; renderBar();
+    let ch = null;
+    try {
+      const r = await api('c5get', { have: S.have });
+      ch = merge(r);
+      S.err = null;
+      settle();
+      store.set(LS.data, { d: S.d, have: S.have, skew: S.skew, at: S.at, v: S.v });
+      if (manual) toast(st() ? 'Đã cập nhật' : 'Máy tính chưa gửi trạng thái lên');
+    } catch (e) {
+      S.err = e.message || String(e);
+      if (e.code === 'nocfg') showSetup();
+      else if (manual || !st()) toast(S.err, true);
+      if (/mã bí mật|bản cũ|Link/.test(S.err) && !st()) showSetup(S.err);
+    } finally {
+      S.loading = false;
+      renderAll(ch);
+      schedule();
+    }
+  }
+  // Lệnh đã có kết quả (acks) thì báo và bỏ khỏi danh sách chờ; quá 11 phút chưa có thì coi như máy tính không nhận.
+  function settle() {
+    const acks = S.d.acks || [];
+    let last = null;
+    S.pend = S.pend.filter(p => {
+      const a = acks.find(x => x.id === p.id);
+      if (a) { last = a; return false; }
+      if (Date.now() - p.at > 11 * 60000) { last = { name: p.label, msg: 'máy tính không nhận lệnh (quá 10 phút)', ok: false }; return false; }
+      return true;
+    });
+    savePend();
+    if (last) toast(last.name + ': ' + last.msg, !last.ok);
+  }
+
+  // ---------- gửi lệnh cho máy tính ----------
+  async function send(type, extra, label, meta) {
+    if (!st()) { toast('Máy tính chưa gửi trạng thái: mở app C5 tự bán trên máy tính trước', true); return null; }
+    if (!online() && !(await ask('Máy tính đang không kết nối',
+      '<p>App C5 trên máy tính gửi trạng thái lần cuối lúc <b>' + when(st().at) + '</b> (' + ago(pcAge()) + ' trước).</p><p>Lệnh sẽ chờ trên Apps Script: máy tính mở lại trong 10 phút thì làm, quá 10 phút thì bỏ qua.</p>', 'Vẫn gửi'))) return null;
+    const cmd = Object.assign({ type: type }, extra || {});
+    if (JSON.stringify(cmd).length > 7000) { toast('Chọn ít món hơn rồi gửi lại', true); return null; }
+    try {
+      const r = await api('c5cmd', { cmd: cmd });
+      S.pend.push(Object.assign({ id: r.id, type: type, label: label || type, at: Date.now() }, meta || {}));
+      savePend();
+      toast((label || type) + ': đã gửi, chờ máy tính làm…');
+      renderAll({ status: 1 });
+      schedule();
+      return r.id;
+    } catch (e) { toast(e.message, true); return null; }
+  }
+
+  // ---------- vẽ chung ----------
+  const TITLES = { home: 'C5 tự bán', sell: 'Bán trên C5', log: 'Nhật ký', cfg: 'Cấu hình' };
+  function renderBar() {
+    $('#title').textContent = TITLES[S.tab];
+    const s = st();
+    let t;
+    if (!s) t = S.loading ? 'Đang tải…' : S.err || 'Máy tính chưa gửi trạng thái';
+    else if (online()) t = 'Máy tính ' + (s.running ? 'đang chạy' : 'đang dừng') + ' · ' + hms(s.at);
+    else t = 'Máy tính mất kết nối · lần cuối ' + when(s.at);
+    if (s && S.err) t = (navigator.onLine === false ? 'Mất mạng' : 'Chưa cập nhật được') + ' · ' + t;
+    else if (s && S.loading) t = 'Đang cập nhật… · ' + t;
+    $('#status').textContent = t + (DEMO ? ' · DỮ LIỆU THỬ' : '');
+    $('#status').classList.toggle('err', !!S.err || (!!s && !online()));
+    $('#btnRefresh').classList.toggle('spin', S.loading);
+  }
+  function renderTabs() {
+    $$('.tb').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+    const wait = (S.d.orders || []).filter(o => o.st === 1).length, hd = $('#homeDot');
+    hd.hidden = !wait; hd.textContent = wait > 99 ? '99+' : wait;
+    const bad = (S.d.log || []).filter(l => l[0] === 'ERROR' && lineMs(l[1]) > S.logSeen).length, ld = $('#logDot');
+    ld.hidden = !bad || S.tab === 'log'; ld.textContent = bad > 99 ? '99+' : bad;
+  }
+  function renderPend() {
+    const b = $('#pendBar'), n = S.pend.length;
+    b.hidden = !n;
+    document.body.classList.toggle('pending', !!n);
+    if (n) b.innerHTML = '<span class="spn"></span>' + (n === 1 ? esc(S.pend[0].label) + ': chờ máy tính…' : n + ' lệnh đang chờ máy tính…');
+  }
+  function renderAll(ch) {
+    renderBar(); renderTabs(); renderPend();
+    ch = ch || { status: 1, rows: 1, orders: 1, log: 1, cfg: 1, acks: 1 };
+    if (ch.rows || ch.cfg) S.dirty.sell = 1;
+    if (ch.log || ch.acks || ch.status) S.dirty.log = 1;
+    if (ch.cfg) S.dirty.cfg = 1;
+    renderView(S.tab);
+    if (S.selMode) renderSelBar();
+  }
+  function renderView(tab) {
+    if (tab === 'home') renderHome();
+    else if (tab === 'sell') { if (S.dirty.sell) renderSell(); else { renderSellTop(); renderSellSum(scopeItems()); } }
+    else if (tab === 'log') { if (S.dirty.log) renderLog(); }
+    else renderCfg();
+  }
+  function go(tab) {
+    if (tab === S.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (S.selMode) exitSel();
+    S.scroll[S.tab] = window.scrollY;
+    S.tab = tab;
+    if (tab === 'log') S.logSeen = Date.now();
+    saveUi();
+    $$('.view').forEach(v => { v.hidden = v.id !== 'v-' + tab; });
+    renderBar(); renderTabs();
+    if (tab === 'log') S.dirty.log = 1;
+    renderView(tab);
+    window.scrollTo(0, S.scroll[tab] || 0);
+  }
+
+  // ---------- Tổng quan ----------
+  const SW = [
+    ['deliver', 'Tự giao hàng C5', 'Tự bấm giao mọi đơn C5 đang chờ giao. Tắt mỗi lần mở app trên máy tính.', I.truck, ['rgba(217,119,6,.15)', '#d97706']],
+    ['confirm', 'Tự xác nhận trade CloudBot', 'Chỉ trade C5 xác nhận là của C5 và đúng món đơn đang giao. Tắt mỗi lần mở app.', I.shield, ['rgba(22,163,74,.14)', '#16a34a']],
+    ['delist', 'Tự gỡ bán C5 món đã bán nơi khác', 'Món có lệnh bán / trade gửi đi trên CloudBot mà C5 vẫn rao thì tự gỡ.', I.unlist, ['rgba(220,38,38,.12)', '#dc2626']],
+    ['sheet', 'Tự ghi giá bán vào bảng', 'Đơn C5 bán xong ghi giá bán + lãi/lỗ vào bảng thu đồ (tạm tính).', I.table, ['rgba(37,99,235,.13)', '#2563eb']],
+    ['auto', 'Tự động đổi giá + đăng món hết hold', 'Theo giá Youpin × % chung (trang Bán C5).', I.zap, ['rgba(124,58,237,.13)', '#7c3aed']],
+  ];
+  function swRow(m) {
+    const s = swState(m[0]);
+    const sub = s.wait ? '<span class="spn"></span>' + (s.on ? 'Đang bật…' : 'Đang tắt…') : m[0] === 'auto' && s.on ? esc(autoText(false)) : m[2];
+    return '<div class="rw"><span class="ri" style="--tb:' + m[4][0] + ';--tc:' + m[4][1] + '">' + m[3] + '</span><div class="rx"><b>' + m[1] + '</b><small>' + sub + '</small></div>' +
+      '<button class="sw' + (s.on ? ' on' : '') + (s.wait ? ' wait' : '') + '" data-sw="' + m[0] + '" role="switch" aria-checked="' + s.on + '" aria-label="' + esc(m[1]) + '"></button></div>';
+  }
+  function tile(go, ic, t, h, v, s, vc) {
+    return '<button class="tile" data-go="' + go + '"><div class="h"><i style="--tb:' + t[0] + ';--tc:' + t[1] + '">' + ic + '</i>' + h + '</div><div class="v ' + (vc || '') + '">' + v + '</div><div class="s">' + s + '</div></button>';
+  }
+  const subc = (v, l) => '<div><b>' + num(v || 0, 0) + '</b><span>' + l + '</span></div>';
+  function autoText(short) {
+    const s = st() || {}, a = swState('auto');
+    if (a.wait) return a.on ? 'Đang bật…' : 'Đang tắt…';
+    if (!a.on) return short ? 'Youpin × ' + num(curPct(), 1) + '%' : 'Bấm để app tự đổi giá và tự đăng món hết hold';
+    if (!s.running) return 'Đang chờ: bấm Bắt đầu';
+    const lt = s.lastReprice ? 'lần cuối ' + hm(s.lastReprice) + ': đổi ' + (s.lastChanged || 0) + ', đăng ' + (s.lastListed || 0) : 'chưa chạy lần nào';
+    const nx = s.nextReprice ? 'lần tới ' + left(s.nextReprice - nowS()) : '';
+    return short ? (nx || lt) : lt + (nx ? ' · ' + nx : '');
+  }
+  function heroEmpty() {
+    return '<section class="hero"><div class="hl"><span class="pill off"><i></i>Chưa kết nối</span></div><div class="big">Chưa có dữ liệu</div><div class="lbl">' +
+      esc(S.loading ? 'Đang tải…' : S.err || 'Máy tính chưa gửi trạng thái lên Apps Script.') + '</div></section>' +
+      '<div class="card guide" style="margin-top:16px"><b>Để điều khiển từ điện thoại:</b><ol>' +
+      '<li>Dán <b>C5BanHang.gs v9</b> vào Apps Script của bảng, Triển khai → Quản lý → sửa → <b>Phiên bản mới</b>.</li>' +
+      '<li>Trên máy tính mở <b>C5 tự bán 2.0</b>, trang Cấu hình bật "Cho điều khiển từ app C5 trên điện thoại".</li>' +
+      '<li>Để app trên máy tính mở (không cần bấm Bắt đầu): 15 giây sau trạng thái hiện ở đây.</li></ol></div>';
+  }
+  function renderHome() {
+    const el = $('#v-home'), s = st();
+    if (!s) { el.innerHTML = heroEmpty(); return; }
+    const on = online(), run = !!s.running, c = s.counts || {}, pr = pendOf('run');
+    let h = '<section class="hero">' + '<svg class="deco" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6"><path d="M12 3l7.5 2.8v5.7c0 4.3-3.2 8-7.5 9-4.3-1-7.5-4.7-7.5-9V5.8z"/><path d="M8.6 12.1l2.4 2.4 4.4-4.6"/></svg>' +
+      '<div class="hl"><span class="pill ' + (on ? 'run' : 'off') + '"><i></i>' + (on ? 'Máy tính đã kết nối' : 'Máy tính mất kết nối') + '</span><span class="hv">v' + esc(s.ver || '?') + '</span></div>' +
+      '<div class="big">' + (on ? (run ? 'Đang chạy' : 'Đang dừng') : 'Không kết nối') + '</div>' +
+      '<div class="lbl">' + esc(on ? (s.doing ? 'Đang làm: ' + s.doing : s.status || (run ? 'Đang kiểm tra…' : 'Bấm Bắt đầu để app tự giao hàng / xác nhận')) : 'App trên máy tính gửi lần cuối ' + when(s.at) + ' (' + ago(pcAge()) + ' trước)') + '</div>' +
+      '<button class="runbtn' + (run && !pr ? ' stop' : '') + '" id="runBtn"' + (pr ? ' disabled' : '') + '>' + (pr ? '<span class="spn"></span>' + (pr.on ? 'Đang bắt đầu…' : 'Đang dừng…') : run ? I.stop + 'Dừng' : I.play + 'Bắt đầu') + '</button>' +
+      '<div class="subs">' + subc(c.delivered, 'Đã giao') + subc(c.confirmed, 'Xác nhận') + subc(c.delisted, 'Gỡ bán') + subc((c.repriced || 0) + (c.listed || 0), 'Đổi / đăng') + '</div></section>';
+    const ords = S.d.orders || [], wait = ords.filter(o => o.st === 1).length, sending = ords.length - wait;
+    const sale = S.items.filter(x => x.c > 0), auto = swState('auto').on;
+    h += '<div class="tiles">' +
+      tile('orders', I.truck, wait ? ['rgba(217,119,6,.15)', '#d97706'] : ['rgba(22,163,74,.13)', '#16a34a'], 'Đơn C5', wait + ' chờ giao', sending + ' đang giao', wait ? 'warn' : '') +
+      tile('log', I.shield, c.blocked ? ['rgba(220,38,38,.12)', '#dc2626'] : ['rgba(22,163,74,.13)', '#16a34a'], 'Trade CloudBot', num(c.confirmed || 0, 0) + ' xác nhận', c.blocked ? '<span class="neg">' + c.blocked + ' bị chặn (xem nhật ký)</span>' : 'Không có trade bị chặn') +
+      tile('sell', I.tag, ['rgba(234,88,12,.13)', '#ea580c'], 'Đang bán C5', sale.length + ' món', cny(r2(sale.reduce((a, x) => a + x.c, 0)))) +
+      tile('sell', I.zap, ['rgba(124,58,237,.13)', '#7c3aed'], 'Tự động giá', auto ? 'BẬT' : 'TẮT', esc(autoText(true)), auto ? 'pos' : '') + '</div>';
+    if (s.missing) h += '<div class="banner bad">' + I.alert + '<span>Máy tính: ' + esc(s.missing) + ' → điền ở trang Cấu hình trên máy tính.</span></div>';
+    else if (!on) h += '<div class="banner">' + I.alert + '<span>App C5 trên máy tính đang tắt hoặc mất mạng. Số liệu bên dưới là lần cuối máy tính gửi lên.</span></div>';
+    h += '<div class="sh"><h2>Công tắc</h2></div><div class="card rows">' + SW.map(swRow).join('') + '</div>';
+    const po = pendOf('once'), prf = pendOf('refresh');
+    h += '<div class="btnrow"><button class="btn sec" id="onceBtn"' + (run || po ? ' disabled' : '') + '>' + (po ? '<span class="spn"></span>Đang kiểm tra…' : I.checkc + 'Kiểm tra 1 lần') + '</button>' +
+      '<button class="btn sec" id="readBtn"' + (prf ? ' disabled' : '') + '>' + (prf ? '<span class="spn"></span>Đang đọc…' : I.refresh + 'Đọc lại C5') + '</button></div>';
+    h += '<div class="sh" id="ordersH"><h2>Đơn C5</h2><span class="mute">' + (ords.length ? ords.length + ' đơn' : '') + '</span></div>';
+    h += ords.length ? '<div class="list">' + ords.map(orderRow).join('') + '</div>' : '<div class="card okrow">' + I.checkc + 'Không có đơn chờ giao / đang giao</div>';
+    const cr = cmdList();
+    if (cr.length) h += '<div class="sh"><h2>Lệnh từ điện thoại</h2><button class="link" data-go="log">Xem hết</button></div><div class="list">' + cr.slice(0, 4).map(cmdRow).join('') + '</div>';
+    h += '<p class="foot">Số đếm tính từ lúc mở app trên máy tính.<br>Máy tính gửi trạng thái ~15 giây/lần, lệnh từ điện thoại được làm sau khoảng 5–20 giây.</p>';
+    el.innerHTML = h;
+  }
+  function orderEnd(e) { let v = Number(e); if (!v) return 0; if (v < 1e11) v *= 1000; return v; }
+  function orderRow(o) {
+    const wait = o.st === 1, sp = splitPhase(o.name || ''), end = orderEnd(o.end), t = TINT[catOf(o.name || '')] || TINT.other;
+    return '<div class="it static"><span class="av" style="--ab:' + t[0] + ';--ac:' + t[1] + '">' + (CAT[catOf(o.name || '')] || CAT.other) + '</span>' +
+      '<div class="mid"><div class="nm">' + esc(sp.bas || '?') + '</div><div class="mt">' + phaseBadge(sp.ph) + '<span class="bd ' + (wait ? 'warn' : 'blue') + '">' + esc(o.sn || (wait ? 'Chờ giao' : 'Đang giao')) + '</span>' +
+      (o.acc ? '<span class="an">' + esc(o.acc) + '</span>' : '') + (o.buyer ? '<span class="an">· ' + esc(o.buyer) + '</span>' : '') + '</div></div>' +
+      '<div class="rt"><div class="pv">' + cny(o.price) + '</div><div class="ps">' + (end ? 'hạn ' + when(end) : '') + '</div></div></div>';
+  }
+  function cmdList() {
+    const q = S.d.queued || [];
+    const p = S.pend.slice().reverse().map(x => ({ name: x.label, msg: q.some(c => c.id === x.id) ? 'chờ máy tính nhận lệnh…' : 'máy tính đang làm…', at: x.at, wait: true }));
+    return p.concat((S.d.acks || []).slice().reverse().map(a => ({ name: a.name, msg: a.msg, ok: a.ok, at: a.at })));
+  }
+  function cmdRow(c) {
+    const col = c.wait ? ['var(--fill)', 'var(--mute)'] : c.ok ? ['var(--up-soft)', 'var(--up)'] : ['var(--down-soft)', 'var(--down)'];
+    return '<div class="it static"><span class="av" style="--ab:' + col[0] + ';--ac:' + col[1] + '">' + (c.wait ? '<span class="spn"></span>' : c.ok ? I.check : I.x) + '</span>' +
+      '<div class="mid"><div class="nm">' + esc(c.name) + '</div><div class="mt">' + esc(c.msg) + '</div></div><div class="rt"><div class="ps">' + (c.at ? when(c.at) : '') + '</div></div></div>';
+  }
+
+  async function flip(k) {
+    if (!st()) { toast('Máy tính chưa gửi trạng thái', true); return; }
+    const m = SW.find(x => x[0] === k), want = !swState(k).on;
+    if (want && k === 'deliver' && !(await ask('Bật tự giao hàng C5?', '<p>App trên máy tính sẽ tự bấm giao cho <b>mọi đơn C5 đang chờ giao</b>.</p>', 'Bật'))) return;
+    if (want && k === 'confirm' && !(await ask('Bật tự xác nhận trade?', '<p>App chỉ xác nhận trade trên CloudBot mà C5 xác nhận là offer của C5 và <b>đúng món của đơn đang giao</b>.</p>', 'Bật'))) return;
+    if (want && k === 'auto') {
+      const c = S.d.cfg || {};
+      if (!(await ask('Bật tự động theo giá Youpin?', '<p>• Mỗi ' + num(c.repriceMinutes || 10, 0) + ' phút: đổi giá các món đang bán C5 về giá Youpin × ' + num(curPct(), 1) + '%.</p><p>• Mỗi ' + num(c.listMinutes || 5, 0) +
+        ' phút: đọc kho, món vừa hết hold thì đăng bán giá Youpin × %.</p><p>Món giá cố định giữ đúng giá đã đặt. App trên máy tính chưa chạy thì sẽ tự bấm Bắt đầu.</p>', 'Bật'))) return;
+    }
+    if (want && k === 'sheet' && S.d.cfg && !S.d.cfg.sheetReady) { toast('Máy tính chưa đủ link Apps Script / mã bí mật / rate CNY', true); return; }
+    send(k, { on: want }, m[1] + ': ' + (want ? 'BẬT' : 'TẮT'), { on: want });
+  }
+  async function runToggle() {
+    const s = st(); if (!s) return;
+    if (s.running && !(await ask('Dừng app C5 trên máy tính?', '<p>App sẽ không tự giao hàng, xác nhận trade, gỡ bán, đổi giá nữa cho tới khi bấm Bắt đầu lại.</p>', 'Dừng', true))) return;
+    if (!s.running && s.missing) { toast('Máy tính: ' + s.missing, true); return; }
+    send('run', { on: !s.running }, s.running ? 'Dừng app' : 'Bắt đầu', { on: !s.running });
+  }
+
+  // ---------- Bán C5 ----------
+  const VIEWS = [['all', 'Tất cả'], ['sale', 'Đang bán'], ['sell', 'Chưa rao'], ['held', 'Đang hold'], ['pend', 'Sẽ tự làm'], ['rule', '% riêng / cố định']];
+  function inView(x, v) {
+    if (v === 'sale') return x.kind === 'sale';
+    if (v === 'sell') return x.kind === 'sell';
+    if (v === 'held') return x.kind === 'held';
+    if (v === 'pend') return !!x.pend;
+    if (v === 'rule') return x.fx > 0 || !!x.man || !!x.cp;
+    return true;
+  }
+  const SORTS = {
+    def: (a, b) => (b.pend - a.pend) || ((b.kind === 'sale') - (a.kind === 'sale')) || ((b.kind === 'sell') - (a.kind === 'sell')) || ((b.kind === 'held') - (a.kind === 'held')) || (b.y - a.y) || a.n.localeCompare(b.n),
+    price: (a, b) => (b.price - a.price) || a.n.localeCompare(b.n),
+    diff: (a, b) => (Math.abs(b.diff || 0) - Math.abs(a.diff || 0)) || (b.price - a.price),
+    name: (a, b) => a.n.localeCompare(b.n),
+  };
+  const minOk = x => !minPrice() || x.price >= minPrice();
+  function scopeItems() { return S.items.filter(x => minOk(x) && (!S.sell.acc || (x.acc || '') === S.sell.acc)); }
+  function renderSellTop() {
+    const box = $('#sellTop');
+    if (!box.firstChild) {
+      box.innerHTML = '<div class="card pctc"><div class="pr1"><span class="pl">Giá bán = Youpin ×</span><div class="step"><button class="sb" data-step="-0.5" type="button" aria-label="Giảm">−</button>' +
+        '<input id="pctIn" inputmode="decimal" autocomplete="off" aria-label="% giá Youpin"><button class="sb" data-step="0.5" type="button" aria-label="Tăng">+</button></div><span class="pl">%</span></div>' +
+        '<div class="cap" id="pctCap"></div><button class="btn" id="pctGo" type="button" hidden></button>' +
+        '<div class="rw"><span class="ri" style="--tb:rgba(124,58,237,.13);--tc:#7c3aed">' + I.zap + '</span><div class="rx"><b>Tự động đổi giá + đăng món hết hold</b><small id="autoCap"></small></div>' +
+        '<button class="sw" id="autoSw" role="switch" aria-label="Tự động đổi giá"></button></div></div>';
+      $('#pctIn').addEventListener('input', () => { S.pctDraft = $('#pctIn').value; updPct(); });
+      $('#pctIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pctIn').blur(); if (!$('#pctGo').hidden) applyPct(); } });
+      box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+        const v = parseDecimal($('#pctIn').value), base = v == null || isNaN(v) ? curPct() : v;
+        $('#pctIn').value = num(Math.min(500, Math.max(1, Math.round((base + Number(b.dataset.step)) * 10) / 10)), 1);
+        S.pctDraft = $('#pctIn').value; updPct();
+      });
+      $('#pctGo').onclick = applyPct;
+      $('#autoSw').onclick = () => flip('auto');
+    }
+    updPct();
+    const a = swState('auto'), sw = $('#autoSw');
+    sw.className = 'sw' + (a.on ? ' on' : '') + (a.wait ? ' wait' : '');
+    sw.setAttribute('aria-checked', a.on);
+    $('#autoCap').innerHTML = (a.wait ? '<span class="spn"></span>' : '') + esc(autoText(false));
+  }
+  function updPct() {
+    const inp = $('#pctIn'); if (!inp) return;
+    const cur = curPct();
+    if (S.pctDraft == null && document.activeElement !== inp) inp.value = num(cur, 1);
+    const v = parseDecimal(inp.value), ok = v != null && !isNaN(v) && v >= 1 && v <= 500, changed = ok && Math.abs(v - cur) >= 0.05;
+    const go = $('#pctGo');
+    go.hidden = !changed;
+    if (changed) go.innerHTML = I.send + 'Áp dụng ' + num(Math.round(v * 10) / 10, 1) + '% cho mọi món';
+    const p = pendOf('pct');
+    $('#pctCap').innerHTML = inp.value.trim() && !ok ? '<span class="neg">% phải từ 1 đến 500</span>' : p ? '<span class="spn"></span> Đang gửi ' + num(p.v, 1) + '% cho máy tính…' :
+      '100 = bằng Youpin, 98 = rẻ hơn 2%. Món có % riêng / giá cố định không theo số này.';
+  }
+  async function applyPct() {
+    const v = Math.round(parseDecimal($('#pctIn').value) * 10) / 10;
+    if (!(v >= 1 && v <= 500)) return;
+    const rows = S.items.filter(x => x.c > 0 && !(x.fx > 0) && !x.man && !x.cp && x.y > 0).map(x => ({ x: x, t: r2(x.y * v / 100) })).filter(o => Math.abs(o.t - o.x.c) >= 0.005);
+    const html = '<p>Giá bán mọi món = giá Youpin × <b>' + num(v, 1) + '%</b> (đang ' + num(curPct(), 1) + '%). Món có % riêng / giá cố định giữ nguyên.</p>' +
+      (rows.length ? '<label class="ck"><input type="checkbox" id="fSend" checked><span>Gửi giá mới lên C5 ngay cho <b>' + rows.length + '</b> món đang bán theo % chung (bỏ tick: lần tự động sau mới đổi)</span></label>' +
+        listHtml(rows.map(o => esc(o.x.bas) + ': ' + cny(o.x.c) + ' → <b>' + cny(o.t) + '</b>')) : '<p class="mute">Không món đang bán nào phải đổi giá ngay.</p>');
+    const r = await askForm('Đổi % chung', html, 'Đổi thành ' + num(v, 1) + '%', () => ({ send: !!($('#fSend') && $('#fSend').checked) }));
+    if (!r) return;
+    S.pctDraft = null;
+    const id = await send('pct', { v: v, send: r.send }, '% chung ' + num(v, 1) + '%', { v: v });
+    if (!id) updPct();
+  }
+  function renderSell() {
+    S.dirty.sell = 0;
+    renderSellTop();
+    const base = S.items.filter(minOk), accs = new Map();
+    base.forEach(x => accs.set(x.acc || '', (accs.get(x.acc || '') || 0) + 1));
+    if (S.sell.acc && !accs.has(S.sell.acc)) accs.set(S.sell.acc, 0);
+    $('#accSell').innerHTML = '<option value="">Tất cả acc (' + base.length + ')</option>' + Array.from(accs.keys()).sort().map(a => '<option value="' + esc(a) + '">' + esc(a || '(không rõ acc)') + ' · ' + accs.get(a) + '</option>').join('');
+    $('#accSell').value = S.sell.acc;
+    $('#btnMin').textContent = minPrice() > 0 ? '≥ ' + cny(minPrice()) : 'Giá ≥';
+    $('#btnMin').classList.toggle('on', minPrice() > 0);
+    renderSellList();
+  }
+  function renderSellSum(scope) {
+    const sale = scope.filter(x => x.c > 0), sell = scope.filter(x => x.kind === 'sell'), held = scope.filter(x => x.kind === 'held');
+    const pa = plan(S.items.filter(x => x.pend), true, false), pn = pa.rp.length + pa.ls.length, pap = pendOf('apply'), prf = pendOf('refresh');
+    const s = st() || {};
+    let h = '<div class="sum"><div><span>Đang bán</span><b>' + sale.length + ' món</b><small>' + cny(r2(sale.reduce((a, x) => a + x.c, 0))) + '</small></div>' +
+      '<div><span>Chưa rao</span><b>' + sell.length + ' món</b><small>' + held.length + ' đang hold</small></div>' +
+      '<div><span>Sẽ tự làm</span><b>' + pa.rp.length + ' đổi · ' + pa.ls.length + ' đăng</b><small>' + (s.rowsAt ? 'bảng lúc ' + when(s.rowsAt) : 'chưa đọc C5') + '</small></div></div>';
+    if (pn || pap) h += '<div class="inset"><button class="btn" id="applyAll" type="button"' + (pap ? ' disabled' : '') + ' style="margin-top:0">' +
+      (pap ? '<span class="spn"></span>Đang gửi giá lên C5…' : I.send + 'Áp giá ngay: ' + [pa.rp.length ? 'đổi giá ' + pa.rp.length : '', pa.ls.length ? 'đăng ' + pa.ls.length : ''].filter(Boolean).join(' + ') + ' món') + '</button></div>';
+    if (prf) h += '<div class="inset cap" style="text-align:center"><span class="spn"></span> Máy tính đang đọc lại món đang bán + kho các acc…</div>';
+    $('#sumSell').innerHTML = h;
+  }
+  function renderSellList() {
+    const scope = scopeItems(), q = S.sell.q.trim().toLowerCase();
+    $('#chSell').innerHTML = VIEWS.map(v => '<button class="chip' + (S.sell.view === v[0] ? ' on' : '') + '" data-view="' + v[0] + '">' + v[1] + ' <b>' + scope.filter(x => inView(x, v[0])).length + '</b></button>').join('');
+    renderSellSum(scope);
+    const list = scope.filter(x => inView(x, S.sell.view) && (!q || x.n.toLowerCase().indexOf(q) >= 0 || (x.acc || '').toLowerCase().indexOf(q) >= 0 || (x.a || '').indexOf(q) >= 0))
+      .sort(SORTS[S.sell.sort] || SORTS.def);
+    S.shown = list;
+    const el = $('#lsSell');
+    if (!S.items.length) {
+      const prf = pendOf('refresh');
+      el.innerHTML = '<div class="empty">' + I.box + (st() ? 'Máy tính chưa đọc danh sách món đang bán / kho.' : 'Chưa có dữ liệu từ máy tính.') +
+        (st() ? '<button class="btn" id="readBtn2" type="button"' + (prf ? ' disabled' : '') + '>' + (prf ? '<span class="spn"></span>Đang đọc…' : I.refresh + 'Đọc lại C5') + '</button>' : '') + '</div>';
+      return;
+    }
+    if (!list.length) { el.innerHTML = '<div class="empty">' + I.search + 'Không có món nào khớp bộ lọc</div>'; return; }
+    el.innerHTML = '<div class="list">' + list.slice(0, S.sell.limit).map(sellRow).join('') + '</div>' +
+      (list.length > S.sell.limit ? '<div class="inset"><button class="btn sec more" data-more="1" type="button">Xem thêm ' + Math.min(80, list.length - S.sell.limit) + ' / còn ' + (list.length - S.sell.limit) + ' món</button></div>' : '');
+  }
+  function badges(x) {
+    let h = phaseBadge(x.ph);
+    h += x.kind === 'sale' ? '<span class="bd up">Đang bán</span>' : '<span class="bd ' + (x.kind === 'sell' ? 'acc' : x.kind === 'held' ? 'blue' : '') + '">' + esc(x.st) + '</span>';
+    if (x.ns) h += '<span class="bd down">Không bán</span>';
+    else if (x.fx > 0) h += '<span class="bd">' + I.lock + cny(x.fx) + '</span>';
+    else if (x.man) h += '<span class="bd">Giữ giá</span>';
+    else if (x.cp) h += '<span class="bd vio">% riêng ' + num(x.pct, 1) + '%</span>';
+    if (x.pend && x.kind === 'sale' && !x.man) h += '<span class="bd warn">Sẽ đổi giá</span>';
+    else if (x.look) h += '<span class="bd warn">Cần xem</span>';
+    if (x.acc) h += '<span class="an">' + esc(x.acc) + '</span>';
+    return h;
+  }
+  function sellRow(x) {
+    const on = S.sel.has(x.k), g = gemTint(x.ph) || TINT[x.cat] || TINT.other;
+    let big, sub;
+    if (x.c > 0) { big = cny(x.c); sub = x.need && !x.ns && !x.man ? '→ ' + cny(x.t) + ' <span class="' + (x.diff > 0 ? 'pos' : 'neg') + '">' + pctS(x.diff) + '</span>' : x.y > 0 ? 'Youpin ' + cny(x.y) : ''; }
+    else if (x.kind === 'sell') { big = x.t > 0 && !x.ns ? cny(x.t) : '—'; sub = x.y > 0 ? 'Youpin ' + cny(x.y) : 'chưa có giá Youpin'; }
+    else { big = x.y > 0 ? cny(x.y) : '—'; sub = x.y > 0 ? 'Youpin' + (x.q ? ' · ' + num(x.q, 0) + ' món' : '') : ''; }
+    return '<div class="it' + (on ? ' sel' : '') + '" data-item="' + esc(x.k) + '" role="button" tabindex="0">' +
+      (S.selMode ? '<span class="chk' + (on ? ' on' : '') + '"><i>' + I.check + '</i></span>' : '<span class="av" style="--ab:' + g[0] + ';--ac:' + g[1] + '">' + (CAT[x.cat] || CAT.other) + '<i class="mk" style="background:' + MK[x.mk] + '"></i></span>') +
+      '<div class="mid"><div class="nm">' + esc(x.bas) + '</div><div class="mt">' + badges(x) + '</div></div>' +
+      '<div class="rt"><div class="pv">' + big + '</div><div class="ps">' + sub + '</div></div></div>';
+  }
+  function kv(k, v, sub) { return '<div class="kv"><span>' + k + '</span><b>' + v + (sub ? '<small>' + sub + '</small>' : '') + '</b></div>'; }
+  function openItem(x) {
+    let bl, bv, bs;
+    if (x.c > 0) {
+      bl = 'Đang rao trên C5'; bv = cny(x.c);
+      bs = x.ns ? 'Không bán: app không tự đổi giá' : x.man ? 'Giữ nguyên giá: app không đụng tới' : !(x.t > 0) ? 'Chưa có giá Youpin' :
+        x.need ? 'Giá theo % là ' + cny(x.t) + ' (' + pctS(x.diff) + ')' : 'Đúng giá theo % rồi';
+    } else if (x.kind === 'sell') {
+      bl = 'Sẽ đăng bán giá'; bv = x.t > 0 && !x.ns ? cny(x.t) : '—';
+      bs = x.ns ? 'Không bán: app không tự đăng' : x.t > 0 ? (x.pend ? 'Lần tự động tới sẽ đăng' : 'Bấm "Áp giá" để đăng ngay') : 'Chưa có giá Youpin nên chưa đăng được';
+    } else { bl = 'Giá Youpin'; bv = x.y > 0 ? cny(x.y) : '—'; bs = x.kind === 'held' ? 'Hết hold sẽ đăng ' + (x.t > 0 && !x.ns ? cny(x.t) : 'theo giá Youpin') : esc(x.st); }
+    let h = '<div class="dname">' + esc(x.bas) + '</div><div class="dsub">' + badges(x) + '</div>' +
+      '<div class="dpl"><div class="l">' + bl + '</div><div class="v">' + bv + '</div><div class="s">' + bs + '</div></div><div class="kvs">' +
+      kv('Giá Youpin', x.y > 0 ? cny(x.y) : '—', x.y > 0 ? num(x.q, 0) + ' món đang bán · ' + esc(x.src || '') : '') +
+      kv('Cách tính', x.ns ? 'Không bán' : x.fx > 0 ? 'Giá cố định ' + cny(x.fx) : x.man ? 'Giữ nguyên giá' : 'Youpin × ' + num(x.pct, 1) + '%' + (x.cp ? ' (% riêng)' : ' (% chung)')) +
+      kv('Giá theo %', x.t > 0 && !x.ns ? cny(x.t) : '—') +
+      (x.c > 0 ? kv('Giá C5 hiện', cny(x.c), x.diff != null && x.need ? 'lệch ' + pctS(x.diff) : '') : '') +
+      kv('Trạng thái', esc(x.st)) + kv('Acc', esc(x.acc || '—')) + (x.a ? kv('AssetId', esc(x.a)) : '') + '</div>';
+    if (x.note) h += '<div class="notes"><h4>Ghi chú của app</h4><div class="note">' + esc(x.note) + '</div></div>';
+    const canSend = !x.ns && (x.c > 0 || x.kind === 'sell'), hasA = !!x.a;
+    h += '<div class="acts">' + actB('apply', I.send, 'Áp giá', !canSend) + actB('custom', I.percent, '% riêng', !hasA) + actB('common', I.undo, 'Về % chung', !(x.cp || x.fx > 0 || x.man || x.ns)) +
+      actB('fixed', I.lock, 'Giá cố định', !hasA) + actB('stop', I.ban, 'Ngừng bán', !hasA || x.ns, 'bad') + actB('copy', I.copy, 'Chép tên') + '</div>';
+    openSheet(x.kind === 'sale' ? 'Đang bán C5' : x.kind === 'sell' ? 'Chưa rao' : x.kind === 'held' ? 'Đang hold' : 'Món trong kho', h);
+    $('#shBody').querySelectorAll('[data-ia]').forEach(b => b.onclick = () => doAct(b.dataset.ia, [x]));
+  }
+  const actB = (a, ic, t, dis, cls) => '<button class="act' + (cls ? ' ' + cls : '') + '" data-ia="' + a + '" type="button"' + (dis ? ' disabled' : '') + '>' + ic + t + '</button>';
+
+  // Giống SellModel.Split trên máy tính: món đang bán -> đổi về giá đích, món chưa rao -> đăng bán (listNew).
+  // pick = người dùng tự chọn món (cho cả món "giữ nguyên giá"); món "không bán" luôn bỏ qua.
+  function plan(list, listNew, pick) {
+    const rp = [], ls = []; let noPrice = 0;
+    list.forEach(x => {
+      if (x.ns || (x.man && !pick)) return;
+      if (!(x.t > 0)) { if (x.c > 0 || x.kind === 'sell') noPrice++; return; }
+      if (x.c > 0) { if (Math.abs(x.t - x.c) >= 0.005) rp.push(x); }
+      else if (listNew && x.kind === 'sell') ls.push(x);
+    });
+    return { rp: rp, ls: ls, noPrice: noPrice };
+  }
+  function listHtml(lines) {
+    return '<div class="plist">' + lines.slice(0, 15).map(l => '<div>' + l + '</div>').join('') + (lines.length > 15 ? '<div class="mute">… và ' + (lines.length - 15) + ' món nữa</div>' : '') + '</div>';
+  }
+  const names = list => listHtml(list.map(x => esc(x.bas) + (x.acc ? ' <span class="mute">· ' + esc(x.acc) + '</span>' : '')));
+  function doAct(type, list) {
+    if (!list.length) return Promise.resolve(null);
+    if (type === 'copy') { copy(list.map(x => x.n).join('\n')); return Promise.resolve(null); }
+    if (type === 'apply') return actApply(list, false);
+    if (type === 'custom') return actCustom(list);
+    if (type === 'common') return actCommon(list);
+    if (type === 'fixed') return actFixed(list);
+    if (type === 'stop') return actStop(list);
+    return Promise.resolve(null);
+  }
+  async function actApply(list, all) {
+    const p = plan(list, true, !all), n = p.rp.length + p.ls.length;
+    if (!n) { toast(p.noPrice ? p.noPrice + ' món chưa có giá Youpin, chưa gửi được' : 'Giá trên C5 đã đúng, không phải gửi gì'); return null; }
+    const lines = p.rp.map(x => 'Đổi giá <b>' + esc(x.bas) + '</b>: ' + cny(x.c) + ' → ' + cny(x.t)).concat(p.ls.map(x => 'Đăng bán <b>' + esc(x.bas) + '</b> (' + esc(x.acc) + '): ' + cny(x.t)));
+    if (!(await ask('Cập nhật ' + n + ' món trên C5?', listHtml(lines) + (p.noPrice ? '<p class="mute" style="margin-top:10px">' + p.noPrice + ' món chưa có giá Youpin: bỏ qua.</p>' : ''), 'Gửi lên C5'))) return null;
+    return send('apply', { keys: all ? [] : list.map(x => x.k) }, 'Áp giá ' + n + ' món');
+  }
+  async function actCustom(list) {
+    list = list.filter(x => x.a);
+    if (!list.length) { toast('Món chưa có assetId, không đặt % riêng được', true); return null; }
+    const r = await askForm('% riêng', '<p>' + list.length + ' món bán theo giá Youpin × % riêng (khác % chung ' + num(curPct(), 1) + '%): vd 95 để bán nhanh, 110 để giữ giá cao.</p>' +
+      '<div class="fld"><label for="fPct">% giá Youpin</label><input id="fPct" inputmode="decimal" autocomplete="off" value="' + num(list[0].pct || curPct(), 1) + '"></div>' +
+      '<label class="ck"><input type="checkbox" id="fSend" checked><span>Gửi giá lên C5 ngay (món chưa rao thì đăng bán)</span></label>' + names(list), 'Đặt % riêng', () => {
+        const v = parseDecimal($('#fPct').value);
+        if (v == null || isNaN(v) || v < 1 || v > 500) { msgOn('#afMsg', '% phải từ 1 đến 500', true); return null; }
+        return { v: Math.round(v * 10) / 10, send: $('#fSend').checked };
+      });
+    if (!r) return null;
+    return send('custom', { keys: list.map(x => x.k), pct: r.v, send: r.send }, '% riêng ' + num(r.v, 1) + '% · ' + list.length + ' món');
+  }
+  async function actCommon(list) {
+    if (!(await ask('Về % chung', '<p>' + list.length + ' món bỏ % riêng / giá cố định / ngừng bán, bán theo % chung <b>' + num(curPct(), 1) + '%</b>. Món đang bán đổi giá ngay.</p>' + names(list), 'Về % chung'))) return null;
+    return send('common', { keys: list.map(x => x.k) }, 'Về % chung · ' + list.length + ' món');
+  }
+  async function actFixed(list) {
+    list = list.filter(x => x.a);
+    if (!list.length) { toast('Món chưa có assetId, không đặt giá cố định được', true); return null; }
+    const f = list[0], def = f.fx > 0 ? f.fx : f.c > 0 ? f.c : f.t;
+    const r = await askForm('Giá cố định', '<p>' + (list.length > 1 ? list.length + ' món cùng một giá. ' : '') + (f.y > 0 ? 'Youpin ' + cny(f.y) + ' · ' : '') + (f.c > 0 ? 'đang rao ' + cny(f.c) : 'chưa rao') + '</p>' +
+      '<div class="fld"><label for="fPrice">Giá bán cố định (¥)</label><input id="fPrice" inputmode="decimal" autocomplete="off" value="' + (def > 0 ? num(def, 2) : '') + '"><div class="hint">App đặt đúng giá này trên C5, không theo Youpin. 0 = giữ nguyên giá đang rao.</div></div>' +
+      '<label class="ck"><input type="checkbox" id="fSend" checked><span>Gửi giá lên C5 ngay (món chưa rao thì đăng bán)</span></label>' + names(list), 'Đặt giá', () => {
+        const v = parseDecimal($('#fPrice').value);
+        if (v == null || isNaN(v) || v < 0 || v > 1e7) { msgOn('#afMsg', 'Nhập giá ¥ (0 = giữ nguyên giá)', true); return null; }
+        return { v: r2(v), send: $('#fSend').checked };
+      });
+    if (!r) return null;
+    return send('fixed', { keys: list.map(x => x.k), price: r.v, send: r.send }, (r.v > 0 ? 'Giá cố định ' + cny(r.v) : 'Giữ nguyên giá') + ' · ' + list.length + ' món');
+  }
+  async function actStop(list) {
+    list = list.filter(x => x.a && !x.ns);
+    if (!list.length) { toast('Các món này đã ngừng bán rồi'); return null; }
+    const lines = list.map(x => '<b>' + esc(x.bas) + '</b>' + (x.c > 0 ? ' · đang rao ' + cny(x.c) + ' → gỡ khỏi C5' : ' · chưa rao: không tự đăng nữa'));
+    if (!(await ask('Ngừng bán ' + list.length + ' món?', listHtml(lines) + '<p class="mute" style="margin-top:10px">App sẽ không tự đổi giá / tự đăng lại các món này. Muốn bán lại: chọn món → Về % chung.</p>', 'Ngừng bán', true))) return null;
+    return send('stop', { keys: list.map(x => x.k) }, 'Ngừng bán ' + list.length + ' món');
+  }
+  async function editMin() {
+    if (!S.d.cfg) { toast('Chưa có cấu hình từ máy tính', true); return; }
+    const r = await askForm('Chỉ hiện món giá ≥', '<div class="fld"><label for="fMin">Giá tối thiểu (¥, theo Youpin)</label><input id="fMin" inputmode="decimal" autocomplete="off" value="' + num(minPrice(), 2) + '">' +
+      '<div class="hint">0 = hiện hết. Chỉ để xem gọn: món bị ẩn vẫn tự đổi giá / tự đăng. Đổi cả trên app máy tính.</div></div>', 'Lưu', () => {
+        const v = parseDecimal($('#fMin').value);
+        if (v == null || isNaN(v) || v < 0 || v > 1e9) { msgOn('#afMsg', 'Nhập số ¥ ≥ 0', true); return null; }
+        return { v: r2(v) };
+      });
+    if (!r) return;
+    const id = await send('setcfg', { values: { showMinPrice: r.v } }, 'Hiện món giá ≥ ' + cny(r.v));
+    if (id) { S.d.cfg.showMinPrice = r.v; S.sell.limit = 80; renderSell(); }
+  }
+
+  // Chọn nhiều món: bấm "Chọn" hoặc giữ ngón tay lên 1 món.
+  function enterSel(k) {
+    S.selMode = true; if (k) S.sel.add(k);
+    $('#btnSel').textContent = 'Xong'; $('#btnSel').classList.add('on');
+    document.body.classList.add('selecting');
+    renderSellList(); renderSelBar();
+  }
+  function exitSel() {
+    S.selMode = false; S.sel.clear();
+    $('#btnSel').textContent = 'Chọn'; $('#btnSel').classList.remove('on');
+    document.body.classList.remove('selecting');
+    $('#selbar').hidden = true;
+    if (S.tab === 'sell') renderSellList();
+  }
+  function toggleSel(k, el) {
+    if (S.sel.has(k)) S.sel.delete(k); else S.sel.add(k);
+    el.classList.toggle('sel', S.sel.has(k));
+    const c = el.querySelector('.chk'); if (c) c.classList.toggle('on', S.sel.has(k));
+    renderSelBar();
+  }
+  const selItems = () => S.items.filter(x => S.sel.has(x.k));
+  function renderSelBar() {
+    const b = $('#selbar');
+    b.hidden = !S.selMode;
+    if (!S.selMode) return;
+    const n = S.sel.size, all = S.shown.length > 0 && S.shown.every(x => S.sel.has(x.k));
+    const sa = (a, ic, t, cls) => '<button type="button" data-sa="' + a + '"' + (cls ? ' class="' + cls + '"' : '') + (n ? '' : ' disabled') + '>' + ic + t + '</button>';
+    b.innerHTML = '<div class="sbh"><b>' + (n ? n + ' món đã chọn' : 'Chạm vào món để chọn') + '</b><button class="link" type="button" data-sa="all">' + (all ? 'Bỏ chọn hết' : 'Chọn hết ' + S.shown.length) + '</button></div>' +
+      '<div class="sba">' + sa('apply', I.send, 'Áp giá') + sa('custom', I.percent, '% riêng') + sa('common', I.undo, '% chung') + sa('fixed', I.lock, 'Cố định') + sa('stop', I.ban, 'Ngừng bán', 'bad') + sa('copy', I.copy, 'Chép tên') + '</div>';
+  }
+
+  // ---------- Nhật ký ----------
+  function lineMs(line) {
+    const m = /^(\d\d):(\d\d):(\d\d)/.exec(line || ''), s = st();
+    if (!m || !s) return 0;
+    const d = new Date(s.at); d.setHours(+m[1], +m[2], +m[3], 0);
+    let t = d.getTime(); if (t > s.at + 60000) t -= 864e5;   // dòng của hôm trước
+    return t;
+  }
+  function renderLog() {
+    S.dirty.log = 0;
+    const F = [['all', 'Tất cả'], ['bad', 'Lỗi / cảnh báo'], ['phone', 'Điện thoại'], ['done', 'Giao / xác nhận']];
+    const all = (S.d.log || []).slice().reverse().map(e => { const m = /^(\d\d:\d\d:\d\d)(?:\.\d+)?\s+([\s\S]*)$/.exec(String(e[1] || '')); return { lv: e[0], time: m ? m[1] : '', msg: m ? m[2] : String(e[1] || '') }; });
+    const pass = l => S.logf === 'bad' ? l.lv === 'WARN' || l.lv === 'ERROR' : S.logf === 'phone' ? /\[Điện thoại\]/.test(l.msg) : S.logf === 'done' ? /\[(Xác nhận|C5\] Đã bấm giao|Gỡ bán)/.test(l.msg) : true;
+    let h = '';
+    const cr = cmdList();
+    if (cr.length) h += '<div class="sh"><h2>Lệnh từ điện thoại</h2></div><div class="list">' + cr.slice(0, 8).map(cmdRow).join('') + '</div>';
+    h += '<div class="sh"><h2>Nhật ký máy tính</h2><span class="mute">' + all.length + ' dòng gần nhất</span></div>';
+    h += '<div class="chips">' + F.map(f => '<button class="chip' + (S.logf === f[0] ? ' on' : '') + '" data-logf="' + f[0] + '">' + f[1] + ' <b>' + all.filter(l => { const o = S.logf; S.logf = f[0]; const r = pass(l); S.logf = o; return r; }).length + '</b></button>').join('') + '</div>';
+    const ls = all.filter(pass);
+    h += ls.length ? '<div class="list">' + ls.map(l => {
+      const c = l.lv === 'ERROR' ? 'err' : l.lv === 'WARN' ? 'warn' : /\[Xác nhận\]/.test(l.msg) ? 'ok' : /\[Điện thoại\]/.test(l.msg) ? 'ph' : '';
+      return '<div class="ll ' + c + '"><time>' + esc(l.time) + '</time><span>' + esc(l.msg) + '</span></div>';
+    }).join('') + '</div>' : '<div class="empty">' + I.list + (st() ? 'Không có dòng nào' : 'Chưa có nhật ký từ máy tính') + '</div>';
+    $('#v-log').innerHTML = h;
+  }
+
+  // ---------- Cấu hình ----------
+  const CF = [
+    ['Chạy', [['pollSeconds', 'Kiểm tra đơn mỗi', 'giây', 5, 3600], ['maxOrderPrice', 'Giá đơn tối đa tự làm', '¥ · 0 = không giới hạn', 0, 1e9]]],
+    ['Giá Youpin và bảng', [['priceSource', 'Nguồn giá Youpin', 'src'], ['cnyRate', 'Rate CNY (ghi giá bán vào bảng)', 'vd 3,98 · giá bán = ¥ × 0,99 × rate', 0.01, 100]]],
+    ['Bán trên C5: giới hạn an toàn', [
+      ['repriceMinutes', 'Tự đổi giá mỗi', 'phút', 2, 1440], ['listMinutes', 'Đọc kho / tự đăng mỗi', 'phút', 2, 1440],
+      ['minStepPct', 'Chỉ đổi khi lệch ≥', '% · lệch ít hơn thì giữ giá', 0.1, 100], ['allowDecrease', 'Cho phép GIẢM giá theo Youpin', 'bool', 'Tắt = chỉ tăng giá'],
+      ['maxJumpPct', 'Không tự đổi khi lệch >', '% · giá ảo / bị làm giá: xem tay', 1, 1000], ['minYoupinQty', 'Youpin đang bán ít nhất', 'món', 0, 100000],
+      ['cooldownMin', '1 món đổi xong chờ', 'phút', 5, 1440], ['maxPerDay', '1 món tối đa', 'lần / 24 giờ', 1, 48], ['maxPerRun', 'Mỗi lần đổi tối đa', 'món', 1, 500],
+      ['listMinPrice', 'Chỉ tự đăng món ≥', '¥ · 0 = mọi món', 0, 1e9], ['acceptBargain', 'Cho người mua trả giá khi đăng bán', 'bool', ''],
+      ['showMinPrice', 'Chỉ hiện món giá ≥', '¥ · 0 = hiện hết (chỉ để xem)', 0, 1e9]]],
+  ];
+  const SRC = [['auto', 'Tự động'], ['steamdt', 'SteamDT'], ['tktq40', 'Bảng tktq40']];
+  const info = (ic, t, v, col) => '<div class="rw"><span class="ri" style="--tb:' + col[0] + ';--tc:' + col[1] + '">' + ic + '</span><div class="rx"><b>' + t + '</b><small>' + v + '</small></div></div>';
+  function cfgInfo() {
+    const s = st(), conf = cfg() || {};
+    return '<div class="card rows" id="cfgInfo">' +
+      info(I.link, 'Apps Script', DEMO ? 'Dữ liệu thử' : conf.url ? (S.err ? '<span class="neg">' + esc(S.err) + '</span>' : 'Đã kết nối' + (S.v ? ' · script v' + S.v : '')) : 'Chưa kết nối', ['rgba(37,99,235,.13)', '#2563eb']) +
+      info(I.pc, 'App C5 trên máy tính', s ? 'v' + esc(s.ver || '?') + ' · ' + (online() ? '<span class="pos">gửi lúc ' + hms(s.at) + '</span>' : '<span class="neg">mất kết nối từ ' + when(s.at) + '</span>') : 'Chưa gửi trạng thái', ['rgba(234,88,12,.13)', '#ea580c']) +
+      info(I.user, 'Acc Steam đã liên kết C5', s ? num(s.linked || 0, 0) + ' acc' + (s.linked ? '' : ' (bấm "Đọc lại C5" để đếm)') : '—', ['rgba(13,148,136,.14)', '#0d9488']) + '</div>';
+  }
+  function renderCfg() {
+    const el = $('#v-cfg');
+    if (S.cfgDirty && $('#cfForm')) { const box = $('#cfgInfo'); if (box) box.outerHTML = cfgInfo(); return; }
+    S.dirty.cfg = 0;
+    const c = S.d.cfg, theme = store.get(LS.theme, 'auto');
+    const pp = pendOf('ping');
+    let h = '<div class="sh"><h2>Kết nối</h2></div>' + cfgInfo() + '<div class="inset btnrow" style="margin:0 16px 12px"><button class="btn sec" id="cPing" type="button"' + (pp ? ' disabled' : '') + '>' +
+      (pp ? '<span class="spn"></span>Đang thử…' : I.send + 'Thử gửi lệnh') + '</button><button class="btn sec" id="cConn" type="button">' + I.link + 'Đổi link / mã</button></div>';
+    h += '<div class="sh"><h2>Cấu hình máy tính</h2></div>';
+    if (!c) h += '<div class="card mute">Chưa có cấu hình từ máy tính.</div>';
+    else {
+      h += '<div id="cfForm">';
+      CF.forEach(g => {
+        h += '<div class="dh">' + g[0] + '</div><div class="card rows">';
+        g[1].forEach(f => {
+          const k = f[0];
+          if (f[2] === 'bool') h += '<div class="rw"><div class="rx"><b>' + f[1] + '</b>' + (f[3] ? '<small>' + f[3] + '</small>' : '') + '</div><button class="sw' + (c[k] ? ' on' : '') + '" type="button" data-cfb="' + k + '" role="switch" aria-checked="' + !!c[k] + '"></button></div>';
+          else if (f[2] === 'src') h += '<div class="rw col"><div class="rx"><b>' + f[1] + '</b><small>Tự động = SteamDT trước, thiếu món thì bảng tktq40</small></div><div class="seg full" data-cfs="' + k + '">' + SRC.map(o => '<button type="button" data-v="' + o[0] + '"' + (c[k] === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>').join('') + '</div></div>';
+          else h += '<label class="rw"><div class="rx"><b>' + f[1] + '</b><small>' + f[2] + '</small></div><input class="ni" data-cf="' + k + '" data-lo="' + f[3] + '" data-hi="' + f[4] + '" inputmode="decimal" autocomplete="off" value="' + (k === 'cnyRate' && !c[k] ? '' : esc(num(c[k], 2))) + '"></label>';
+        });
+        h += '</div>';
+      });
+      h += '<div class="inset"><div class="msg" id="cfMsg"></div><button class="btn" id="cfSave" type="button" disabled>' + I.check + 'Lưu cấu hình lên máy tính</button><button class="btn sec" id="cfReset" type="button" hidden>Bỏ thay đổi</button>' +
+        '<p class="fine">Máy tính lưu vào config.json và tính lại giá ngay. Key C5, CloudBot, SteamDT, Telegram và mã bí mật chỉ sửa được trên máy tính (không gửi lên đây).</p></div></div>';
+    }
+    h += '<div class="sh"><h2>Giao diện</h2></div><div class="card"><div class="seg full" id="sTheme"><button type="button" data-v="auto">Theo máy</button><button type="button" data-v="light">Sáng</button><button type="button" data-v="dark">Tối</button></div></div>';
+    h += '<div class="sh"><h2>Dữ liệu trên máy này</h2></div><div class="inset"><button class="btn sec" id="sClear" type="button" style="margin-top:0">' + I.trash + 'Xoá dữ liệu và ngắt kết nối</button></div>';
+    h += '<p class="foot">C5 tự bán trên điện thoại ' + APP_V + '<br>Dữ liệu đi qua Apps Script của bảng thu đồ (lệnh c5get / c5cmd), không qua máy chủ nào khác.</p>';
+    el.innerHTML = h;
+    $$('#sTheme button').forEach(b => b.classList.toggle('on', b.dataset.v === theme));
+    $('#sTheme').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set(LS.theme, b.dataset.v); applyTheme(); $$('#sTheme button').forEach(x => x.classList.toggle('on', x === b)); };
+    $('#cConn').onclick = openConn;
+    $('#cPing').onclick = () => send('ping', {}, 'Thử kết nối').then(id => { if (id) renderCfg(); });
+    $('#sClear').onclick = () => {
+      if (!confirm('Xoá link, mã bí mật và dữ liệu đã lưu trên điện thoại này? (App trên máy tính và bảng tính không bị ảnh hưởng)')) return;
+      store.del(LS.cfg); store.del(LS.data); store.del(LS.pend); S.d = {}; S.have = {}; S.items = []; S.pend = []; renderAll(); showSetup();
+    };
+    if (!c) return;
+    const dirty = () => { S.cfgDirty = true; $('#cfSave').disabled = false; $('#cfReset').hidden = false; };
+    $$('#cfForm [data-cf]').forEach(i => i.addEventListener('input', () => { i.classList.remove('bad'); dirty(); }));
+    $$('#cfForm [data-cfb]').forEach(b => b.onclick = () => { b.classList.toggle('on'); b.setAttribute('aria-checked', b.classList.contains('on')); dirty(); });
+    $$('#cfForm [data-cfs]').forEach(sg => sg.onclick = e => { const b = e.target.closest('button'); if (!b) return; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); dirty(); });
+    $('#cfReset').onclick = () => { S.cfgDirty = false; renderCfg(); };
+    $('#cfSave').onclick = saveCfg;
+  }
+  async function saveCfg() {
+    const c = S.d.cfg || {}, vals = {}, lab = {};
+    let bad = null;
+    CF.forEach(g => g[1].forEach(f => { lab[f[0]] = f[1]; }));
+    $$('#cfForm [data-cf]').forEach(inp => {
+      const k = inp.dataset.cf, lo = +inp.dataset.lo, hi = +inp.dataset.hi, t = inp.value.trim();
+      if (!t) { if (!(k === 'cnyRate' && !c[k])) { inp.classList.add('bad'); bad = bad || lab[k] + ': chưa nhập'; } return; }
+      const v = parseDecimal(t);
+      if (v == null || isNaN(v) || v < lo || v > hi) { inp.classList.add('bad'); bad = bad || lab[k] + ': phải từ ' + num(lo) + ' đến ' + num(hi); return; }
+      if (Math.abs(v - (Number(c[k]) || 0)) > 1e-9) vals[k] = v;
+    });
+    $$('#cfForm [data-cfb]').forEach(b => { const on = b.classList.contains('on'); if (on !== !!c[b.dataset.cfb]) vals[b.dataset.cfb] = on; });
+    $$('#cfForm [data-cfs]').forEach(sg => { const o = sg.querySelector('.on'); if (o && o.dataset.v !== c[sg.dataset.cfs]) vals[sg.dataset.cfs] = o.dataset.v; });
+    if (bad) { msgOn('#cfMsg', bad, true); return; }
+    const n = Object.keys(vals).length;
+    if (!n) { msgOn('#cfMsg', 'Chưa đổi gì'); return; }
+    $('#cfSave').disabled = true;
+    const id = await send('setcfg', { values: vals }, 'Đổi cấu hình (' + n + ' mục)');
+    if (id) { S.cfgDirty = false; msgOn('#cfMsg', 'Đã gửi, máy tính lưu trong ~15 giây'); }
+    else $('#cfSave').disabled = false;
+  }
+
+  // ---------- bảng trượt, hỏi lại ----------
+  let sheetY = 0, onSheetClose = null;
+  function openSheet(title, html, onClose) {
+    const prev = onSheetClose; onSheetClose = null; if (prev) prev();
+    $('#shTitle').textContent = title;
+    $('#shBody').innerHTML = html;
+    $('#shBody').scrollTop = 0;
+    paintIcons($('#shBody'));
+    onSheetClose = onClose || null;
+    if (!$('#sheet').classList.contains('on')) {
+      sheetY = window.scrollY;
+      document.body.style.top = -sheetY + 'px'; document.body.classList.add('locked');
+    }
+    $('#ov').classList.add('on'); $('#sheet').classList.add('on');
+  }
+  function closeSheet() {
+    if (!$('#sheet').classList.contains('on')) return;
+    $('#ov').classList.remove('on'); $('#sheet').classList.remove('on'); $('#sheet').style.transform = '';
+    document.body.classList.remove('locked'); document.body.style.top = ''; window.scrollTo(0, sheetY);
+    const f = onSheetClose; onSheetClose = null; if (f) f();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+  (function dragSheet() {
+    let y0 = null, dy = 0;
+    const sh = $('#sheet');
+    const start = e => { y0 = e.touches[0].clientY; dy = 0; sh.classList.add('drag'); };
+    const move = e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); sh.style.transform = 'translateY(' + dy + 'px)'; };
+    const end = () => { if (y0 == null) return; y0 = null; sh.classList.remove('drag'); if (dy > 110) closeSheet(); else sh.style.transform = ''; };
+    [$('#grab'), $('#shHead')].forEach(el => { el.addEventListener('touchstart', start, { passive: true }); el.addEventListener('touchmove', move, { passive: true }); el.addEventListener('touchend', end); el.addEventListener('touchcancel', end); });
+  })();
+  // Hỏi lại trước khi gửi lệnh: trả về true / false.
+  function ask(title, html, okText, danger) {
+    return new Promise(res => {
+      let done = false;
+      openSheet(title, '<div class="askb">' + html + '</div><button class="btn' + (danger ? ' warn' : '') + '" id="askOk" type="button">' + esc(okText || 'Đồng ý') + '</button><button class="btn sec" id="askNo" type="button">Huỷ</button>',
+        () => { if (!done) { done = true; res(false); } });
+      $('#askOk').onclick = () => { done = true; closeSheet(); res(true); };
+      $('#askNo').onclick = closeSheet;
+    });
+  }
+  // Như ask nhưng có ô nhập: collect() trả về giá trị, hoặc null (đã báo lỗi ở #afMsg) để giữ bảng mở.
+  function askForm(title, html, okText, collect, danger) {
+    return new Promise(res => {
+      let done = false;
+      openSheet(title, '<div class="askb">' + html + '</div><div class="msg" id="afMsg"></div><button class="btn' + (danger ? ' warn' : '') + '" id="afOk" type="button">' + esc(okText) + '</button><button class="btn sec" id="afNo" type="button">Huỷ</button>',
+        () => { if (!done) { done = true; res(null); } });
+      $('#afOk').onclick = () => { const v = collect(); if (v == null) return; done = true; closeSheet(); res(v); };
+      $('#afNo').onclick = closeSheet;
+      const inp = $('#shBody input[inputmode]'); if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#afOk').click(); } });
+    });
+  }
+  let toastT = 0;
+  function toast(s, bad) {
+    const el = $('#toast'); el.textContent = s; el.classList.toggle('bad', !!bad); el.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), bad ? 4500 : 2600);
+  }
+  async function copy(t) {
+    try { await navigator.clipboard.writeText(t); toast('Đã chép'); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Đã chép'); } catch (e2) { toast('Không chép được', true); } ta.remove(); }
+  }
+  function msgOn(sel, t, bad) { const el = $(sel); if (!el) return; el.className = 'msg' + (bad ? ' bad' : ' ok'); el.textContent = t; }
+
+  // ---------- kết nối Apps Script (dùng chung mã cài đặt với app Sổ lãi lỗ) ----------
+  async function readClip() {
+    try { if (navigator.clipboard && navigator.clipboard.readText) return await navigator.clipboard.readText(); } catch (e) { }
+    return prompt('Dán mã cài đặt vào đây') || '';
+  }
+  // Mã cài đặt: "SLL1." + base64url của {"u": link /exec, "k": mã bí mật}.
+  function parseSetup(txt) {
+    txt = String(txt || '').trim();
+    const m = /SLL1\.([A-Za-z0-9_-]+={0,2})/.exec(txt);
+    if (m) {
+      try {
+        const b = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), bytes = Uint8Array.from(b, ch => ch.charCodeAt(0));
+        const j = JSON.parse(new TextDecoder().decode(bytes));
+        if (j && j.u) return { url: String(j.u).trim(), key: String(j.k || '') };
+      } catch (e) { }
+    }
+    const u = /https:\/\/script\.google\.com\/(?:a\/[^/\s]+\/)?macros\/s\/[\w-]+\/(?:exec|dev)/.exec(txt);
+    return u ? { url: u[0], key: '' } : null;
+  }
+  async function connect(url, key, msgSel, btn, done) {
+    url = String(url || '').trim(); key = String(key || '').trim();
+    if (!/^https:\/\/script\.google\.com\/.*\/exec$/.test(url)) { msgOn(msgSel, /\/dev$/.test(url) ? 'Link /dev chỉ mở được khi đăng nhập Google, dùng link đuôi /exec' : 'Link phải là https://script.google.com/…/exec', true); return; }
+    if (!key) { msgOn(msgSel, 'Nhập mã bí mật', true); return; }
+    btn.disabled = true; msgOn(msgSel, 'Đang kiểm tra…');
+    try {
+      const p = await call({ url: url, key: key }, 'ping');
+      if (!(p.v >= 9)) throw new Error('Script trên bảng là bản v' + (p.v || '?') + ', app C5 cần v9: dán C5BanHang.gs mới rồi tạo "Phiên bản mới"');
+      store.set(LS.cfg, { url: url, key: key });
+      S.v = p.v; S.err = null;
+      msgOn(msgSel, 'Đã kết nối');
+      if (done) done();
+      hideSetup();
+      load(false);
+    } catch (e) { msgOn(msgSel, e.message, true); }
+    finally { btn.disabled = false; }
+  }
+  function openConn() {
+    const c = cfg() || {};
+    openSheet('Kết nối Apps Script', '<button class="btn sec" id="cPaste" type="button" style="margin-top:0">' + I.paste + 'Dán mã cài đặt</button>' +
+      '<div class="fld"><label for="cUrl">Link Apps Script (đuôi /exec)</label><input id="cUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(c.url || '') + '" placeholder="https://script.google.com/macros/s/…/exec"></div>' +
+      '<div class="fld"><label for="cKey">Mã bí mật</label><div class="pw"><input id="cKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(c.key || '') + '"><button class="eye" type="button" data-eye="cKey" aria-label="Hiện mã">' + I.eye + '</button></div></div>' +
+      '<div class="msg" id="cMsg"></div><button class="btn" id="cSave" type="button">' + I.link + 'Lưu và kiểm tra</button>');
+    $('#cPaste').onclick = async () => { const p = parseSetup(await readClip()); if (!p) { msgOn('#cMsg', 'Không thấy mã cài đặt trong bộ nhớ tạm', true); return; } $('#cUrl').value = p.url; if (p.key) $('#cKey').value = p.key; msgOn('#cMsg', 'Đã dán, bấm "Lưu và kiểm tra"'); };
+    $('#cSave').onclick = () => connect($('#cUrl').value, $('#cKey').value, '#cMsg', $('#cSave'), closeSheet);
+  }
+  function showSetup(err) {
+    if (DEMO) return;
+    $('#setup').hidden = false;
+    const c = cfg() || {};
+    if (c.url && !$('#suUrl').value) $('#suUrl').value = c.url;
+    if (err) msgOn('#suMsg', err, true);
+  }
+  function hideSetup() { $('#setup').hidden = true; }
+  $('#suGo').onclick = () => connect($('#suUrl').value, $('#suKey').value, '#suMsg', $('#suGo'));
+  $('#suPaste').onclick = async () => {
+    const p = parseSetup(await readClip());
+    if (!p) { msgOn('#suMsg', 'Không thấy mã cài đặt. Chép mã từ tin nhắn Telegram rồi bấm lại', true); return; }
+    $('#suUrl').value = p.url; if (p.key) $('#suKey').value = p.key;
+    if (p.key) connect(p.url, p.key, '#suMsg', $('#suGo')); else msgOn('#suMsg', 'Đã dán link, nhập thêm mã bí mật');
+  };
+
+  // ---------- sự kiện ----------
+  document.addEventListener('click', e => {
+    const t = e.target;
+    const eye = t.closest('[data-eye]');
+    if (eye) { const inp = document.getElementById(eye.dataset.eye); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; eye.innerHTML = show ? I.eyeoff : I.eye; return; }
+    const tb = t.closest('.tb'); if (tb) { go(tb.dataset.tab); return; }
+    const sw = t.closest('[data-sw]'); if (sw) { flip(sw.dataset.sw); return; }
+    const gt = t.closest('[data-go]');
+    if (gt) { if (gt.dataset.go === 'orders') { const o = $('#ordersH'); if (o) o.scrollIntoView({ behavior: 'smooth', block: 'start' }); } else go(gt.dataset.go); return; }
+    if (t.closest('#runBtn')) { runToggle(); return; }
+    if (t.closest('#onceBtn')) { send('once', {}, 'Kiểm tra 1 lần'); return; }
+    if (t.closest('#readBtn') || t.closest('#readBtn2')) { send('refresh', {}, 'Đọc lại món đang bán + kho'); return; }
+    if (t.closest('#applyAll')) { actApply(S.items.filter(x => x.pend), true); return; }
+    const vw = t.closest('[data-view]');
+    if (vw) { S.sell.view = vw.dataset.view; S.sell.limit = 80; saveUi(); renderSellList(); if (S.selMode) renderSelBar(); return; }
+    const lf = t.closest('[data-logf]'); if (lf) { S.logf = lf.dataset.logf; renderLog(); return; }
+    if (t.closest('[data-more]')) { S.sell.limit += 80; renderSellList(); return; }
+    const sa = t.closest('[data-sa]');
+    if (sa) {
+      const a = sa.dataset.sa;
+      if (a === 'all') { const all = S.shown.length > 0 && S.shown.every(x => S.sel.has(x.k)); if (all) S.sel.clear(); else S.shown.forEach(x => S.sel.add(x.k)); renderSellList(); renderSelBar(); return; }
+      doAct(a, selItems()).then(id => { if (id) exitSel(); });
+      return;
+    }
+    const it = t.closest('[data-item]');
+    if (it) {
+      if (Date.now() - S.lp < 700) return;          // vừa giữ ngón tay để vào chế độ chọn
+      const x = S.items.find(i => i.k === it.dataset.item); if (!x) return;
+      if (S.selMode) toggleSel(x.k, it); else openItem(x);
+    }
+  });
+  document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.it[role="button"]')) { e.preventDefault(); e.target.click(); } if (e.key === 'Escape') closeSheet(); });
+  (function longPress() {
+    let tm = 0, sx = 0, sy = 0;
+    const box = $('#lsSell');
+    const cancel = () => { if (tm) { clearTimeout(tm); tm = 0; } };
+    box.addEventListener('touchstart', e => {
+      const it = e.target.closest('[data-item]'); if (!it || S.selMode) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+      tm = setTimeout(() => { tm = 0; S.lp = Date.now(); if (navigator.vibrate) navigator.vibrate(12); enterSel(it.dataset.item); }, 480);
+    }, { passive: true });
+    box.addEventListener('touchmove', e => { if (tm && (Math.abs(e.touches[0].clientX - sx) > 8 || Math.abs(e.touches[0].clientY - sy) > 8)) cancel(); }, { passive: true });
+    box.addEventListener('touchend', cancel); box.addEventListener('touchcancel', cancel);
+    box.addEventListener('contextmenu', e => { if (e.target.closest('[data-item]')) e.preventDefault(); });
+  })();
+  $('#ov').onclick = closeSheet; $('#shClose').onclick = closeSheet;
+  $('#btnRefresh').onclick = () => load(true);
+  $('#pendBar').onclick = () => go('log');
+  $('#btnSel').onclick = () => { if (S.selMode) exitSel(); else enterSel(); };
+  $('#btnMin').onclick = editMin;
+  const debounce = (f, ms) => { let t = 0; return function () { clearTimeout(t); t = setTimeout(f, ms); }; };
+  $('#qSell').addEventListener('input', debounce(() => { S.sell.q = $('#qSell').value; S.sell.limit = 80; renderSellList(); if (S.selMode) renderSelBar(); }, 140));
+  $('#accSell').onchange = e => { S.sell.acc = e.target.value; S.sell.limit = 80; renderSellList(); if (S.selMode) renderSelBar(); };
+  $('#sortSell').onchange = e => { S.sell.sort = e.target.value; S.sell.limit = 80; saveUi(); renderSellList(); window.scrollTo(0, 0); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { clearTimeout(pollT); return; }
+    checkUpdate();
+    if (cfg() || DEMO) load(false);
+  });
+  // Có bản app mới trên GitHub (APP_V khác) thì tự tải lại: iOS hay mở lại app cũ đang chạy ngầm thay vì tải trang mới.
+  let updAt = 0;
+  async function checkUpdate() {
+    if (DEMO || Date.now() - updAt < 60000) return;
+    updAt = Date.now();
+    try {
+      const t = await fetch('./?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
+      const m = /const APP_V = '([^']+)'/.exec(t);
+      if (m && m[1] !== APP_V) { toast('Có bản app mới, đang tải lại…'); setTimeout(() => location.reload(), 700); }
+    } catch (e) { }
+  }
+  window.addEventListener('online', () => load(false));
+  window.addEventListener('offline', renderBar);
+  // Đếm ngược "lần tới" của tự động giá.
+  setInterval(() => { if (document.hidden || !st()) return; if (S.tab === 'sell' && $('#autoCap')) $('#autoCap').textContent = autoText(false); renderBar(); }, 5000);
+
+  // Kéo xuống ở đầu trang để cập nhật.
+  (function pullToRefresh() {
+    const ptr = $('#ptr');
+    let y0 = null, d = 0;
+    window.addEventListener('touchstart', e => { if (window.scrollY <= 0 && !$('#sheet').classList.contains('on') && $('#setup').hidden) { y0 = e.touches[0].clientY; d = 0; } else y0 = null; }, { passive: true });
+    window.addEventListener('touchmove', e => {
+      if (y0 == null) return;
+      d = e.touches[0].clientY - y0;
+      if (d <= 0 || window.scrollY > 0) { ptr.style.opacity = 0; ptr.style.transform = 'translateY(-80px)'; return; }
+      ptr.style.opacity = Math.min(1, d / 110); ptr.style.transform = 'translateY(' + (Math.min(d, 120) * .55 - 30) + 'px) rotate(' + Math.round(d * 2.4) + 'deg)';
+    }, { passive: true });
+    window.addEventListener('touchend', () => {
+      if (y0 == null) return;
+      const ok = d > 110; y0 = null;
+      ptr.style.transition = 'transform .25s, opacity .25s'; ptr.style.opacity = 0; ptr.style.transform = 'translateY(-80px)';
+      setTimeout(() => { ptr.style.transition = ''; }, 260);
+      if (ok) load(true);
+    });
+  })();
+
+  // ---------- sáng / tối ----------
+  const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  function applyTheme() {
+    const t = store.get(LS.theme, 'auto'), dark = t === 'dark' || (t === 'auto' && mq && mq.matches);
+    document.documentElement.setAttribute('data-mode', dark ? 'dark' : 'light');
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = dark ? '#7c2d12' : '#c2410c';
+  }
+  if (mq) { if (mq.addEventListener) mq.addEventListener('change', applyTheme); else if (mq.addListener) mq.addListener(applyTheme); }
+
+  // ---------- dữ liệu thử (chỉ khi mở với ?demo trên máy tính) ----------
+  let demoD = null, demoQ = [];
+  const DEMO_NAMES = { run: 'Chạy / dừng', deliver: 'Tự giao hàng C5', confirm: 'Tự xác nhận trade', delist: 'Tự gỡ bán C5', auto: 'Tự động giá', sheet: 'Tự ghi vào bảng', once: 'Kiểm tra 1 lần',
+    refresh: 'Đọc lại món đang bán + kho', pct: 'Đổi % chung', custom: 'Đặt % riêng', fixed: 'Giá cố định', common: 'Về % chung', stop: 'Ngừng bán', apply: 'Áp giá', setcfg: 'Đổi cấu hình', ping: 'Thử kết nối' };
+  function demoApi(action, extra) {
+    const ld = demoD ? Promise.resolve(demoD) : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'demo.js'; s.onload = () => { demoD = window.__C5_DEMO__; ok(demoD); }; s.onerror = () => no(new Error('Thiếu tệp demo.js')); document.head.appendChild(s); });
+    return ld.then(d => new Promise(ok => setTimeout(() => {
+      if (action === 'ping') ok({ ok: true, v: 9, tabs: ['Tháng 11', 'Tháng 12'] });
+      else if (action === 'c5cmd') {
+        const c = Object.assign({}, extra.cmd, { id: 'd' + Date.now().toString(36), at: Date.now() });
+        demoQ.push(c); setTimeout(() => demoRun(c), 2500 + Math.random() * 2500);
+        ok({ ok: true, id: c.id });
+      } else {
+        d.status.at = Date.now() - 2000;
+        const r = JSON.parse(JSON.stringify(d)); r.ok = true; r.v = 9; r.now = Date.now(); r.queued = demoQ.slice(); r.t = {};
+        ok(r);
+      }
+    }, action === 'c5get' ? 350 : 250)));
+  }
+  function demoRun(c) {
+    demoQ = demoQ.filter(x => x.id !== c.id);
+    const d = demoD, s = d.status, keys = c.keys || [], hit = r => keys.indexOf(r.k) >= 0;
+    const tgt = r => { if (r.fx > 0) r.t = r.fx; else if (r.y > 0) r.t = r2(r.y * r.pct / 100); r.pend = false; };
+    let msg = 'xong';
+    if (['deliver', 'confirm', 'delist', 'sheet', 'auto'].indexOf(c.type) >= 0) { s[c.type] = !!c.on; msg = c.on ? 'BẬT' : 'TẮT'; }
+    else if (c.type === 'run') { s.running = !!c.on; s.status = c.on ? 'Lần kiểm tra cuối: ' + hms(Date.now()) : 'Đã dừng'; msg = c.on ? 'đã bấm ▶ Bắt đầu' : 'đã dừng'; }
+    else if (c.type === 'pct') { s.pct = c.v; d.rows.forEach(r => { if (!r.cp) { r.pct = c.v; tgt(r); if (c.send && r.c > 0 && !r.fx && !r.man) r.c = r.t; } }); msg = '% chung = ' + c.v + '%'; }
+    else if (c.type === 'custom') { d.rows.forEach(r => { if (hit(r)) { r.cp = true; r.pct = c.pct; r.fx = 0; r.ns = r.man = false; tgt(r); if (c.send && r.c > 0) r.c = r.t; } }); msg = keys.length + ' món bán theo Youpin × ' + c.pct + '%'; }
+    else if (c.type === 'fixed') { d.rows.forEach(r => { if (hit(r)) { r.cp = r.ns = false; r.fx = c.price; r.man = !(c.price > 0); tgt(r); if (c.send && c.price > 0 && r.c > 0) r.c = c.price; } }); msg = keys.length + ' món ' + (c.price > 0 ? 'giá cố định ¥' + c.price : 'giữ nguyên giá'); }
+    else if (c.type === 'common') { d.rows.forEach(r => { if (hit(r)) { r.cp = r.ns = r.man = false; r.fx = 0; r.pct = s.pct; tgt(r); if (r.c > 0) r.c = r.t; } }); msg = keys.length + ' món về % chung'; }
+    else if (c.type === 'stop') { d.rows.forEach(r => { if (hit(r)) { r.ns = r.man = true; r.cp = false; r.fx = 0; if (r.c > 0) { r.c = 0; r.kind = 'sell'; r.st = 'Chưa rao'; } } }); msg = keys.length + ' món không bán nữa'; }
+    else if (c.type === 'apply') { d.rows.forEach(r => { if ((keys.length ? hit(r) : r.pend) && !r.ns && r.t > 0) { if (r.c > 0) r.c = r.t; else if (r.kind === 'sell') { r.c = r.t; r.kind = 'sale'; r.st = 'Đang bán C5'; } r.pend = false; } }); msg = 'đã gửi giá lên C5'; }
+    else if (c.type === 'setcfg') { Object.assign(d.cfg, c.values || {}); msg = 'đã lưu ' + Object.keys(c.values || {}).length + ' mục'; }
+    else if (c.type === 'once') msg = 'đã kiểm tra 1 lượt';
+    else if (c.type === 'ping') msg = 'máy tính nhận được lệnh lúc ' + hms(Date.now());
+    else if (c.type === 'refresh') { s.rowsAt = Date.now(); msg = 'đã đọc lại món đang bán và kho các acc'; }
+    const name = DEMO_NAMES[c.type] || c.type;
+    d.acks.push({ id: c.id, type: c.type, name: name, ok: true, msg: msg, at: Date.now() });
+    if (d.acks.length > 20) d.acks.shift();
+    d.log.push(['INFO', hms(Date.now()) + '.000 [Điện thoại] ' + name + ': ' + msg]);
+  }
+
+  // ---------- khởi động ----------
+  paintIcons();
+  $('#sortSell').value = S.sell.sort;
+  if (!TITLES[S.tab]) S.tab = 'home';
+  $$('.view').forEach(v => { v.hidden = v.id !== 'v-' + S.tab; });
+  // Mở trong Safari mà app Sổ lãi lỗ đã kết nối (cùng trang web) thì dùng luôn link + mã bí mật đó.
+  if (!cfg() && !DEMO) { const sll = store.get('sll.cfg', null); if (sll && sll.url && sll.key) store.set(LS.cfg, sll); }
+  const cached = store.get(LS.data, null);
+  if (cached && cached.d && !DEMO) {
+    try { S.d = cached.d; S.have = cached.have || {}; S.skew = cached.skew || 0; S.at = cached.at || 0; S.v = cached.v || 0; S.items = (S.d.rows || []).map(toItem); }
+    catch (e) { S.d = {}; S.have = {}; S.items = []; }
+  }
+  renderAll();
+  if (!cfg() && !DEMO) showSetup(); else load(false);
+  setTimeout(checkUpdate, 1500);
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => { });
+})();
+</script>
+</body>
+</html>
