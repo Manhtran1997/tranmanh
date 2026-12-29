@@ -395,7 +395,7 @@
 <script>
 (function () {
   'use strict';
-  const APP_V = '1.0';
+  const APP_V = '1.1';
   const DEMO = /[?&]demo\b/.test(location.search);   // chỉ để thử giao diện trên máy tính (cần tệp demo.js)
   const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
   const LS = { cfg: 'sll.cfg', data: 'sll.data', ui: 'sll.ui', theme: 'sll.theme' };
@@ -1413,7 +1413,18 @@
   $('#sortHeld').onchange = e => { S.held.sort = e.target.value; S.held.limit = 60; if (S.m) renderHeldList(); window.scrollTo(0, 0); };
   $('#sortSold').onchange = e => { S.sold.sort = e.target.value; S.sold.limit = 80; if (S.m) renderSoldList(); window.scrollTo(0, 0); };
   window.addEventListener('resize', debounce(() => { if (S.tab === 'home') drawChart(); }, 150));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && cfg() && Date.now() - S.fetchedAt > 120000) refresh(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; checkUpdate(); if (cfg() && Date.now() - S.fetchedAt > 120000) refresh(); });
+  // Có bản app mới trên GitHub (APP_V khác) thì tự tải lại: iOS hay mở lại app cũ đang chạy ngầm thay vì tải trang mới.
+  let updAt = 0;
+  async function checkUpdate() {
+    if (DEMO || Date.now() - updAt < 60000) return;
+    updAt = Date.now();
+    try {
+      const t = await fetch('./?v=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
+      const m = /const APP_V = '([^']+)'/.exec(t);
+      if (m && m[1] !== APP_V) { toast('Có bản app mới, đang tải lại…'); setTimeout(() => location.reload(), 700); }
+    } catch (e) { }
+  }
   window.addEventListener('online', () => refresh());
   window.addEventListener('offline', renderBar);
 
@@ -1469,6 +1480,7 @@
   if (cached && cached.d && !DEMO) { try { setData(cached.d); } catch (e) { S.d = null; S.m = null; } }
   renderAll();
   if (!cfg() && !DEMO) showSetup(); else refresh();
+  setTimeout(checkUpdate, 1500);
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
 </script>
