@@ -328,7 +328,8 @@
   <section class="view" id="v-home"></section>
 
   <section class="view" id="v-held" hidden>
-    <div class="tools">
+    <div class="months light" id="mHeld"></div>
+    <div class="tools" style="padding-top:2px">
       <label class="search"><i data-ic="search"></i><input id="qHeld" type="search" placeholder="Tìm vật phẩm, STT…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
       <label class="sort"><i data-ic="sort"></i><select id="sortHeld" aria-label="Sắp xếp">
         <option value="new">Mới về</option><option value="loss">Lỗ nhiều</option><option value="gain">Lãi nhiều</option>
@@ -578,15 +579,8 @@
         }));
       });
     });
-    const cur = cy + '-' + pad2(cm);
-    const months = Array.from(new Set(sold.map(s => s.mk).concat([cur]))).filter(k => k <= cur).sort().reverse();
-    // Tổng quan hàng đang giữ
-    const hs = { n: held.length, cost: 0, priced: 0, est: 0, pl: 0, hold: 0, up: 0, down: 0 };
-    held.forEach(h => {
-      hs.cost += h.cost; if (h.left > 0) hs.hold++;
-      if (h.profit != null) { hs.priced++; hs.est += h.est; hs.pl += h.profit; }
-      if (h.dir === 1) hs.up++; else if (h.dir === -1) hs.down++;
-    });
+    // Chọn tháng = tab tháng của bảng, giống app Sổ lãi lỗ trên máy tính: món mua tháng 11 bán tháng 12 vẫn thuộc Tháng 11.
+    const months = (d.tabs || []).map(t => t.tab).reverse();
     // Việc cần làm
     const missCost = held.concat(sold, wait).filter(x => !(x.cost > 0)).sort((a, b) => b.row - a.row);
     const missSale = held.filter(x => x.nosale);
@@ -601,27 +595,34 @@
     });
     const unpaidList = Array.from(unpaid.values()).sort((a, b) => b.cost - a.cost);
     return {
-      held: held, sold: sold, wait: wait, by: by, months: months, cur: cur, hs: hs, missCost: missCost, missSale: missSale, waits: waits, late: late,
+      held: held, sold: sold, wait: wait, by: by, months: months, missCost: missCost, missSale: missSale, waits: waits, late: late,
       unpaid: unpaidList, todoN: missCost.length + missSale.length + late.length,
       names: Array.from(new Set(held.concat(sold, wait).map(x => x.name))).sort(),
       sellers: Array.from(new Set(held.concat(sold, wait).map(x => x.seller).filter(Boolean))).sort(),
     };
   }
-  function monthLabel(mk) {
-    if (mk === 'all') return 'Tất cả';
-    const p = mk.split('-'), y = +p[0], m = +p[1];
-    return 'Tháng ' + m + (y !== new Date().getFullYear() ? '/' + y : '');
-  }
-  function prevMk(mk) { const p = mk.split('-'); let y = +p[0], m = +p[1] - 1; if (m < 1) { m = 12; y--; } return y + '-' + pad2(m); }
-  function soldOf(mk) { return mk === 'all' ? S.m.sold : S.m.sold.filter(s => s.mk === mk); }
+  const monthLabel = k => k === 'all' ? 'Tất cả' : k;
+  // Tab liền trước tab đang chọn (để so sánh), không có thì null.
+  function prevTab(k) { const ts = (S.d.tabs || []).map(t => t.tab), i = ts.indexOf(k); return i > 0 ? ts[i - 1] : null; }
+  const inSel = x => S.month === 'all' || x.tab === S.month;
+  function soldOf(k) { return k === 'all' ? S.m.sold : S.m.sold.filter(s => s.tab === k); }
+  function heldOf() { return S.m.held.filter(inSel); }
+  function waitOf() { return S.m.wait.filter(inSel); }
+  // Cộng giống app máy tính và dòng TỔNG CỘNG của bảng: lãi = giá bán - giá nhập của mọi dòng đã có giá bán
+  // (dòng chưa có giá nhập thì lãi = giá bán, nhắc điền ở tab Cần làm).
   function stats(list) {
     const r = { n: list.length, rev: 0, cost: 0, pl: 0, temp: 0, tempRev: 0, miss: 0 };
     list.forEach(s => {
-      r.rev += s.sale;
-      if (s.profit != null) { r.cost += s.cost; r.pl += s.profit; } else r.miss++;
+      r.rev += s.sale; r.cost += s.cost; r.pl += s.sale - s.cost;
+      if (!(s.cost > 0)) r.miss++;
       if (s.temp) { r.temp++; r.tempRev += s.sale; }
     });
     r.margin = r.cost > 0 ? r.pl / r.cost * 100 : null;
+    return r;
+  }
+  function heldStats(list) {
+    const r = { n: list.length, cost: 0, priced: 0, est: 0, pl: 0 };
+    list.forEach(h => { r.cost += h.cost; if (h.profit != null) { r.priced++; r.est += h.est; r.pl += h.profit; } });
     return r;
   }
 
@@ -681,7 +682,7 @@
   }
   function setData(d) {
     S.d = d; S.m = build(d);
-    if (!S.month || (S.month !== 'all' && S.m.months.indexOf(S.month) < 0)) S.month = S.m.months.find(k => soldOf(k).length) || S.m.cur;
+    if (!S.month || (S.month !== 'all' && S.m.months.indexOf(S.month) < 0)) S.month = S.m.months[0] || 'all';
     S.dirty = { home: 1, held: 1, sold: 1, todo: 1 };
   }
 
@@ -742,7 +743,7 @@
   }
   function monthPills(cls) {
     return '<div class="months' + (cls ? ' ' + cls : '') + '">' + S.m.months.concat(['all']).map(k =>
-      '<button class="mp' + (k === S.month ? ' on' : '') + '" data-month="' + k + '">' + monthLabel(k) + '</button>').join('') + '</div>';
+      '<button class="mp' + (k === S.month ? ' on' : '') + '" data-month="' + esc(k) + '">' + esc(monthLabel(k)) + '</button>').join('') + '</div>';
   }
   function renderHome() {
     const el = $('#v-home');
@@ -751,37 +752,37 @@
         '<div class="hero" style="height:250px">' + DECO + '</div><div class="tiles">' + '<div class="tile"><div class="sk" style="height:62px"></div></div>'.repeat(4) + '</div>' + skeleton(3);
       return;
     }
-    const mk = S.month, st = stats(soldOf(mk)), hs = S.m.hs;
+    const mk = S.month, st = stats(soldOf(mk)), hs = heldStats(heldOf()), wn = waitOf().length;
     let delta = '';
     if (mk !== 'all') {
-      const pv = stats(soldOf(prevMk(mk)));
-      if (pv.n) {
+      const pk = prevTab(mk), pv = pk ? stats(soldOf(pk)) : null;
+      if (pv && pv.n) {
         const diff = st.pl - pv.pl, up = diff >= 0;
         const txt = pv.pl > 0 ? pct(diff / pv.pl * 100) : sshort(diff);
-        delta = '<span class="delta">' + (up ? I.up : I.down) + txt + ' so với ' + monthLabel(prevMk(mk)) + '</span>';
+        delta = '<span class="delta">' + (up ? I.up : I.down) + txt + ' so với ' + esc(pk) + '</span>';
       }
     }
-    if (!st.n) delta = '<span class="delta">Chưa bán món nào' + (mk === 'all' ? '' : ' trong ' + monthLabel(mk)) + '</span>';
+    if (!st.n) delta = '<span class="delta">Chưa bán món nào' + (mk === 'all' ? '' : ' của ' + esc(monthLabel(mk))) + '</span>';
     const todo = S.m, tsub = [todo.late.length ? todo.late.length + ' quá hạn' : '', todo.missCost.length + todo.missSale.length ? (todo.missCost.length + todo.missSale.length) + ' thiếu giá' : ''].filter(Boolean).join(' · ') || 'Không có việc gấp';
     let h = '<div class="hero">' + DECO + monthPills() +
-      '<div class="lbl">Lãi đã bán · ' + monthLabel(mk) + '</div>' +
+      '<div class="lbl">Lãi các món đã bán · ' + esc(monthLabel(mk)) + '</div>' +
       '<div class="big">' + svnd(st.pl) + '</div>' + delta +
-      '<div class="subs"><div><b>' + short(st.rev) + '</b><span>Doanh thu</span></div><div><b>' + short(st.cost) + '</b><span>Giá vốn</span></div>' +
-      '<div><b>' + (st.margin != null ? pct(st.margin) : '—') + '</b><span>Biên lãi</span></div><div><b>' + st.n + '</b><span>Món bán</span></div></div></div>';
+      '<div class="subs"><div><b>' + short(st.rev) + '</b><span>Thu về</span></div><div><b>' + short(st.cost) + '</b><span>Vốn đã bán</span></div>' +
+      '<div><b>' + (st.margin != null ? pct(st.margin) : '—') + '</b><span>Lời / vốn</span></div><div><b>' + st.n + '</b><span>Món bán</span></div></div></div>';
     h += '<div class="tiles">' +
-      tile('box', 'var(--accent-soft)', 'var(--accent)', 'Đang giữ', hs.n + ' món', '', 'Vốn ' + short(hs.cost), 'held') +
+      tile('box', 'var(--accent-soft)', 'var(--accent)', 'Còn trong kho', hs.n + ' món', '', 'Vốn ' + short(hs.cost) + (wn ? ' · chờ nhận ' + wn : ''), 'held') +
       tile('spark', hs.pl >= 0 ? 'var(--up-soft)' : 'var(--down-soft)', hs.pl >= 0 ? 'var(--up)' : 'var(--down)', 'Ước lãi nếu bán', hs.priced ? sshort(hs.pl) : '—', hs.priced ? cls(hs.pl) : 'mute', hs.priced + '/' + hs.n + ' món có giá BUFF', 'held') +
       tile('clock', 'var(--warn-soft)', 'var(--warn)', 'Tạm tính', st.temp + ' món', '', st.temp ? 'chờ chốt · ' + short(st.tempRev) : 'đã chốt hết', 'sold') +
       tile('todo', todo.todoN ? 'var(--down-soft)' : 'var(--ok-soft)', todo.todoN ? 'var(--down)' : 'var(--ok)', 'Cần làm', String(todo.todoN), '', tsub, 'todo') +
       '</div>';
     // biểu đồ
-    h += '<div class="sh"><h2>' + (mk === 'all' ? 'Lãi theo tháng' : 'Lãi trong tháng') + '</h2>' +
+    h += '<div class="sh"><h2>' + (mk === 'all' ? 'Lãi theo tháng' : 'Lãi theo ngày bán') + '</h2>' +
       (mk === 'all' ? '' : '<div class="seg" role="tablist"><button data-chart="cum" class="' + (S.chart === 'cum' ? 'on' : '') + '">Lũy kế</button><button data-chart="day" class="' + (S.chart === 'day' ? 'on' : '') + '">Từng ngày</button></div>') + '</div>';
     const noDay = soldOf(mk).filter(s => !s.dd).length;
     h += '<div class="card"><div class="chart" id="chart"></div><div class="cap">' +
-      (mk === 'all' ? 'Lãi đã bán mỗi tháng (theo ngày bán).' : S.chart === 'cum' ? 'Lãi cộng dồn theo ngày bán.' : 'Lãi từng ngày bán.') +
-      ' Chạm vào biểu đồ để xem số.' + (noDay ? ' ' + noDay + ' món không rõ ngày bán nên không có trong biểu đồ.' : '') +
-      (st.miss ? ' ' + st.miss + ' món thiếu giá nhập chưa tính lãi.' : '') + '</div></div>';
+      (mk === 'all' ? 'Lãi các món đã bán của từng tab tháng.' : (S.chart === 'cum' ? 'Lãi cộng dồn' : 'Lãi từng ngày') + ' theo ngày bán, của các món thuộc ' + esc(mk) + '.') +
+      ' Chạm vào biểu đồ để xem số.' + (mk !== 'all' && noDay ? ' ' + noDay + ' món không rõ ngày bán nên không có trong biểu đồ.' : '') +
+      (st.miss ? ' ' + st.miss + ' món chưa có giá nhập (đang tính lãi = giá bán, điền ở tab Cần làm).' : '') + '</div></div>';
     // theo sàn
     const groups = [['BuyCS2', '--s1'], ['C5', '--s2'], ['Khác', '--s3']].map(g => {
       const list = soldOf(mk).filter(s => g[0] === 'Khác' ? (s.site !== 'BuyCS2' && s.site !== 'C5') : s.site === g[0]);
@@ -823,25 +824,29 @@
     for (let v = Math.ceil(bot / st) * st; v <= top + st / 2; v += st) ticks.push(Math.abs(v) < st / 1e6 ? 0 : v);
     return { lo: bot, hi: top, ticks: ticks };
   }
-  function dailySeries(mk) {
-    const p = mk.split('-'), y = +p[0], m = +p[1], dim = new Date(y, m, 0).getDate(), now = new Date();
-    const last = (y === now.getFullYear() && m === now.getMonth() + 1) ? now.getDate() : dim;
-    const arr = [];
-    for (let d = 1; d <= last; d++) arr.push({ d: d, m: m, y: y, v: 0, n: 0 });
-    S.m.sold.forEach(s => { if (s.mk === mk && s.dd >= 1 && s.dd <= last) { const a = arr[s.dd - 1]; a.n++; if (s.profit != null) a.v += s.profit; } });
+  // Lãi theo ngày bán của các món thuộc tab đang chọn (món của Tháng 11 có thể bán sang tháng 12); toToday: kéo tới hôm nay.
+  function dailySeries(list, toToday) {
+    const pts = list.filter(s => s.dd).map(s => ({ t: new Date(s.y, s.m - 1, s.dd).getTime(), s: s }));
+    if (!pts.length) return [];
+    const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), a = Math.min(...pts.map(p => p.t));
+    let b = Math.max(...pts.map(p => p.t));
+    if (toToday && t0 > b) b = t0;
+    const n = Math.round((b - a) / DAY) + 1, arr = [];
+    for (let i = 0; i < n; i++) { const d = new Date(a + i * DAY); arr.push({ d: d.getDate(), m: d.getMonth() + 1, y: d.getFullYear(), v: 0, n: 0 }); }
+    pts.forEach(p => { const x = arr[Math.round((p.t - a) / DAY)]; x.n++; x.v += p.s.sale - p.s.cost; });
     return arr;
   }
   function drawChart() {
     const box = $('#chart');
     if (!box || !S.m) return;
     if (S.month === 'all') {
-      const ms = S.m.months.slice().reverse().map(k => { const st = stats(soldOf(k)), p = k.split('-'); return { label: 'T' + (+p[1]), v: st.pl, n: st.n, title: monthLabel(k) }; });
+      const ms = S.m.months.slice().reverse().map(k => { const st = stats(soldOf(k)); return { label: k.replace(/^Tháng\s*/i, 'T'), v: st.pl, n: st.n, title: k }; });
       return barChart(box, ms, true);
     }
-    const ser = dailySeries(S.month);
-    if (!ser.some(s => s.n)) { box.innerHTML = '<div class="nochart">Chưa có món bán trong ' + monthLabel(S.month) + '</div>'; return; }
+    const ser = dailySeries(soldOf(S.month), S.month === S.m.months[0]);
+    if (!ser.some(s => s.n)) { box.innerHTML = '<div class="nochart">Chưa bán món nào của ' + esc(S.month) + '</div>'; return; }
     if (S.chart === 'cum') lineChart(box, ser);
-    else barChart(box, ser.map(s => ({ label: String(s.d), v: s.v, n: s.n, title: pad2(s.d) + '/' + pad2(s.m) + ' · ' + WD[new Date(s.y, s.m - 1, s.d).getDay()] })), false);
+    else barChart(box, ser.map(s => ({ label: s.d + '/' + s.m, v: s.v, n: s.n, title: pad2(s.d) + '/' + pad2(s.m) + ' · ' + WD[new Date(s.y, s.m - 1, s.d).getDay()] })), false);
   }
   function lineChart(box, ser) {
     const W = Math.max(240, box.clientWidth), H = box.clientHeight || 176, pl = 2, pr = 48, pt = 26, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
@@ -856,7 +861,7 @@
     const line = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.cum).toFixed(1)).join(' ');
     const area = line + ' L' + X(pts.length - 1).toFixed(1) + ' ' + Y(0).toFixed(1) + ' L' + X(0).toFixed(1) + ' ' + Y(0).toFixed(1) + ' Z';
     const L = pts[pts.length - 1], lx = X(pts.length - 1), ly = Y(L.cum);
-    box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Lãi cộng dồn trong tháng">' + g +
+    box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Lãi cộng dồn theo ngày bán">' + g +
       '<path class="area" d="' + area + '"/><path class="line" d="' + line + '"/>' +
       '<text class="vl" x="' + lx.toFixed(1) + '" y="' + Math.max(12, ly - 12).toFixed(1) + '" text-anchor="end">' + sshort(L.cum) + '</text>' +
       '<circle class="dot" cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5"/>' +
@@ -887,8 +892,13 @@
       g += '<path data-i="' + i + '" class="' + (b.v > 0 ? 'bup' : 'bdn') + '" d="' + d + '"/>';
       if (few) g += '<text class="vl" x="' + X(i).toFixed(1) + '" y="' + (b.v > 0 ? y - 6 : y + 14).toFixed(1) + '" text-anchor="middle">' + sshort(b.v) + '</text>';
     });
-    const step = few ? 1 : n > 24 ? 5 : n > 12 ? 3 : 1;
-    items.forEach((b, i) => { if (few || i === 0 || (i + 1) % step === 0 || i === n - 1) g += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle" class="tk">' + esc(b.label) + '</text>'; });
+    // Nhãn trục x: cột tháng ghi hết; cột ngày ghi tối đa 5 mốc (ngày/tháng) cho khỏi chồng chữ.
+    const marks = few || n <= 6 ? items.map((b, i) => i) : [0, .25, .5, .75, 1].map(f => Math.round(f * (n - 1))).filter((v, i, a) => a.indexOf(v) === i);
+    marks.forEach((i, k) => {
+      const anchor = few || n <= 6 ? 'middle' : k === 0 ? 'start' : k === marks.length - 1 ? 'end' : 'middle';
+      const x = anchor === 'start' ? X(i) - bw / 2 : anchor === 'end' ? X(i) + bw / 2 : X(i);
+      g += '<text x="' + x.toFixed(1) + '" y="' + (H - 4) + '" text-anchor="' + anchor + '" class="tk">' + esc(items[i].label) + '</text>';
+    });
     box.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Lãi theo ' + (few ? 'tháng' : 'ngày') + '">' + g + '</svg><div class="tip" hidden></div>';
     hover(box, W, i => {
       const b = items[i];
@@ -992,13 +1002,14 @@
 
   // ---------- Đang giữ ----------
   function renderHeld() {
-    if (!S.m) { $('#chHeld').innerHTML = ''; $('#sumHeld').innerHTML = ''; $('#lsHeld').innerHTML = S.err && !S.loading ? errCard() : skeleton(6); return; }
-    $('#chHeld').innerHTML = chips('held', S.m.held);
+    if (!S.m) { $('#mHeld').innerHTML = ''; $('#chHeld').innerHTML = ''; $('#sumHeld').innerHTML = ''; $('#lsHeld').innerHTML = S.err && !S.loading ? errCard() : skeleton(6); return; }
+    $('#mHeld').outerHTML = monthPills('light').replace('class="months light"', 'class="months light" id="mHeld"');
+    $('#chHeld').innerHTML = chips('held', heldOf());
     renderHeldList();
   }
   function renderHeldList() {
     const st = S.held, s = st.sort;
-    let rows = S.m.held.filter(x => passes('held', x));
+    let rows = heldOf().filter(x => passes('held', x));
     if (s === 'loss') rows.sort((a, b) => nullLast(a.profit, b.profit, (p, q) => p - q));
     else if (s === 'gain') rows.sort((a, b) => nullLast(a.profit, b.profit, (p, q) => q - p));
     else if (s === 'down') rows.sort((a, b) => nullLast(a.ok ? a.pct : null, b.ok ? b.pct : null, (p, q) => p - q));
@@ -1012,7 +1023,7 @@
       '<div><span>Ước lãi/lỗ</span><b class="' + (priced ? cls(pl) : '') + '">' + (priced ? sshort(pl) : '—') + '</b></div></div>' : '';
     const shown = rows.slice(0, st.limit);
     $('#lsHeld').innerHTML = shown.length ? '<div class="list">' + shown.map(heldRow).join('') + '</div>' + (rows.length > st.limit ? '<div class="more" data-more="held"></div>' : '')
-      : '<div class="empty">' + I.box + (S.m.held.length ? 'Không có món nào khớp bộ lọc' : 'Không có món nào đang giữ') + '</div>';
+      : '<div class="empty">' + I.box + (heldOf().length ? 'Không có món nào khớp bộ lọc' : 'Không có món nào đang giữ' + (S.month === 'all' ? '' : ' của ' + esc(S.month))) + '</div>';
     observeMore();
   }
 
@@ -1030,11 +1041,11 @@
     else if (s === 'loss') rows.sort((a, b) => nullLast(a.profit, b.profit, (p, q) => p - q));
     else rows.sort((a, b) => b.sk - a.sk || b.row - a.row);
     const sm = stats(rows);
-    $('#sumSold').innerHTML = rows.length ? '<div class="sum"><div><span>' + sm.n + ' món · doanh thu</span><b>' + short(sm.rev) + '</b></div><div><span>Lãi / lỗ</span><b class="' + cls(sm.pl) + '">' + sshort(sm.pl) + '</b></div>' +
-      '<div><span>Biên lãi</span><b>' + (sm.margin != null ? pct(sm.margin) : '—') + '</b></div></div>' + (sm.miss ? '<div class="note-miss">' + sm.miss + ' món thiếu giá nhập chưa tính lãi (xem tab Cần làm).</div>' : '') : '';
+    $('#sumSold').innerHTML = rows.length ? '<div class="sum"><div><span>' + sm.n + ' món · thu về</span><b>' + short(sm.rev) + '</b></div><div><span>Lãi / lỗ</span><b class="' + cls(sm.pl) + '">' + sshort(sm.pl) + '</b></div>' +
+      '<div><span>Lời / vốn</span><b>' + (sm.margin != null ? pct(sm.margin) : '—') + '</b></div></div>' + (sm.miss ? '<div class="note-miss">' + sm.miss + ' món chưa có giá nhập (đang tính lãi = giá bán, điền ở tab Cần làm).</div>' : '') : '';
     const shown = rows.slice(0, st.limit);
     let h = '';
-    if (!shown.length) h = '<div class="empty">' + I.bag + (all.length ? 'Không có món nào khớp bộ lọc' : 'Chưa bán món nào trong ' + monthLabel(S.month)) + '</div>';
+    if (!shown.length) h = '<div class="empty">' + I.bag + (all.length ? 'Không có món nào khớp bộ lọc' : 'Chưa bán món nào' + (S.month === 'all' ? '' : ' của ' + esc(S.month))) + '</div>';
     else if (s === 'new') {
       const now = new Date(), tk = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate(), yd = new Date(now.getTime() - DAY), yk = yd.getFullYear() * 10000 + (yd.getMonth() + 1) * 100 + yd.getDate();
       const groups = [];
@@ -1368,7 +1379,7 @@
     if (eye) { const inp = document.getElementById(eye.dataset.eye); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; eye.innerHTML = show ? I.eyeoff : I.eye; return; }
     const tb = t.closest('.tb'); if (tb) { go(tb.dataset.tab); return; }
     const mp = t.closest('[data-month]');
-    if (mp) { S.month = mp.dataset.month; S.sold.limit = 80; saveUi(); S.dirty = { home: 1, held: 1, sold: 1, todo: 1 }; renderView(S.tab); return; }
+    if (mp) { S.month = mp.dataset.month; S.sold.limit = 80; S.held.limit = 60; saveUi(); S.dirty = { home: 1, held: 1, sold: 1, todo: 1 }; renderView(S.tab); return; }
     const ch = t.closest('[data-chart]'); if (ch) { S.chart = ch.dataset.chart; saveUi(); renderHome(); return; }
     const gt = t.closest('[data-go]');
     if (gt) {
