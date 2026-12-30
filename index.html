@@ -120,6 +120,11 @@
   .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
   .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
   .seg.full { display: flex; } .seg.full button { flex: 1; padding: 8px 6px; }
+  .hseg { padding: 12px 16px 0; }
+  .hseg .seg button { position: relative; font-size: 14px; }
+  .sdot { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--down); color: #fff; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+  .sdot.new { background: var(--up); }
+  .arrinfo { margin: 0 20px 10px; font-size: 12.5px; color: var(--mute); }
 
   /* ---------- biểu đồ ---------- */
   .chart { position: relative; height: 176px; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
@@ -328,10 +333,11 @@
   <section class="view" id="v-home"></section>
 
   <section class="view" id="v-held" hidden>
+    <div class="hseg"><div class="seg full" id="segHeld" role="tablist"><button data-hseg="arr" class="on">Hàng về<b class="sdot" id="arrDot" hidden></b></button><button data-hseg="pl">Lãi/lỗ dự kiến</button></div></div>
     <div class="months light" id="mHeld"></div>
     <div class="tools" style="padding-top:2px">
-      <label class="search"><i data-ic="search"></i><input id="qHeld" type="search" placeholder="Tìm vật phẩm, STT…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
-      <label class="sort"><i data-ic="sort"></i><select id="sortHeld" aria-label="Sắp xếp">
+      <label class="search"><i data-ic="search"></i><input id="qHeld" type="search" placeholder="Tìm vật phẩm, STT, acc, người bán…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
+      <label class="sort" id="sortHeldBox"><i data-ic="sort"></i><select id="sortHeld" aria-label="Sắp xếp">
         <option value="new">Mới về</option><option value="loss">Lỗ nhiều</option><option value="gain">Lãi nhiều</option>
         <option value="down">Giá giảm mạnh</option><option value="up">Giá tăng mạnh</option><option value="cost">Vốn lớn</option><option value="free">Sắp hết hold</option>
       </select></label>
@@ -359,7 +365,7 @@
 
 <nav class="tabs" id="tabs">
   <button class="tb on" data-tab="home"><i data-ic="home"></i><span>Tổng quan</span></button>
-  <button class="tb" data-tab="held"><i data-ic="box"></i><span>Đang giữ</span></button>
+  <button class="tb" data-tab="held"><i data-ic="box"></i><span>Kho</span><b class="dot" id="heldDot" hidden></b></button>
   <div class="tbc"><button class="add" id="btnAdd" aria-label="Thêm món"><i data-ic="plus"></i></button></div>
   <button class="tb" data-tab="sold"><i data-ic="bag"></i><span>Đã bán</span></button>
   <button class="tb" data-tab="todo"><i data-ic="todo"></i><span>Cần làm</span><b class="dot" id="todoDot" hidden></b></button>
@@ -395,10 +401,10 @@
 <script>
 (function () {
   'use strict';
-  const APP_V = '1.1';
+  const APP_V = '1.2';
   const DEMO = /[?&]demo\b/.test(location.search);   // chỉ để thử giao diện trên máy tính (cần tệp demo.js)
   const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
-  const LS = { cfg: 'sll.cfg', data: 'sll.data', ui: 'sll.ui', theme: 'sll.theme' };
+  const LS = { cfg: 'sll.cfg', data: 'sll.data', ui: 'sll.ui', theme: 'sll.theme', seen: 'sll.seenArr' };
   const store = {
     get(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } },
@@ -527,6 +533,8 @@
   const ui = store.get(LS.ui, {}) || {};
   const S = {
     d: null, m: null, tab: ui.tab || 'home', month: null, chart: ui.chart || 'cum',
+    // Tab Kho: hseg = 'arr' (Hàng về: giá nhập, của ai, hết hold, món mới về / chưa có trong bảng) | 'pl' (Lãi/lỗ dự kiến)
+    hseg: ui.hseg === 'pl' ? 'pl' : 'arr', arr: { q: '', f: {}, limit: 80 },
     held: { q: '', f: {}, sort: 'new', limit: 60 }, sold: { q: '', f: {}, sort: 'new', limit: 80 },
     loading: false, err: null, fetchedAt: 0, scroll: {}, dirty: {},
   };
@@ -539,11 +547,27 @@
     return { y: m[2] ? +m[2] : (mm > cm + 1 ? cy - 1 : cy), m: mm };
   }
   function normSite(s) { s = String(s || '').trim(); return /buycs2/i.test(s) ? 'BuyCS2' : /^c5/i.test(s) ? 'C5' : s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
+  // "29/12 22:09" (lúc về kho app máy tính ghi trong ghi chú, không có năm) -> Date; tháng sau tháng này thì là năm trước.
+  function dayMonth(s, cy, cm) {
+    const m = /^(\d{2})\/(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(s || '');
+    if (!m) return null;
+    const mo = +m[2], y = mo > cm + 1 ? cy - 1 : cy;
+    return new Date(y, mo - 1, +m[1], m[3] ? +m[3] : 0, m[4] ? +m[4] : 0);
+  }
+  const hm = d => pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   function build(d) {
     const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const cy = now.getFullYear(), cm = now.getMonth() + 1;
     const held = [], sold = [], wait = [], by = new Map();
     const put = x => { x.key = x.tab + '|' + x.row; by.set(x.key, x); return x; };
+    // Hàng về (app máy tính rà kho CloudBot, script v11): món khớp dòng (theo tab|dòng), món chưa có trong bảng, món mua sàn đang ghi.
+    const arrBy = new Map(), loose = [];
+    (d.arrivals || []).forEach(a => {
+      const x = { asset: a.asset, at: a.at ? new Date(a.at) : null, acc: a.acc || '', name: String(a.name || '').trim(), float: Number(a.float) || 0,
+        hold: a.hold ? new Date(a.hold) : null, state: a.state || '', tab: a.tab || '', row: a.row || 0, why: a.why || '' };
+      if (x.row > 0 && x.tab) { const k = x.tab + '|' + x.row, o = arrBy.get(k); if (!o || (x.at && o.at && x.at > o.at)) arrBy.set(k, x); }
+      else if (x.state === 'nosheet' || x.state === 'buy') loose.push(x);
+    });
     (d.tabs || []).forEach(t => {
       const tm = tabMonth(t.tab, cy, cm);
       (t.held || []).forEach(h => {
@@ -552,11 +576,17 @@
         const est = price && d.rate > 0 ? Math.round(tr.now * 0.99 * d.rate * 1000) : null;
         let end = day(h.hold); const got = day(h.date);
         if (!end && got) end = new Date(got.getTime() + 7 * DAY);
+        const left = end ? Math.ceil((end - today) / DAY) : 0, arr = arrBy.get(t.tab + '|' + h.row) || null;
+        const gotAt = arr && arr.at ? arr.at : dayMonth(h.got, cy, cm);
+        // Dự kiến lúc hết hold: giá bán ngay kéo theo xu hướng 7 ngày tới ngày hết hold (giống app máy tính).
+        const fut = est == null ? null : left > 0 && ok ? Math.round(est * (1 + p / 100 * Math.min(left, 14) / 7)) : est;
         held.push(put({
           kind: 'held', tab: t.tab, gid: t.gid, row: h.row, stt: h.stt, name: name, bas: sp.bas, ph: sp.ph, cat: catOf(name),
           cost: Number(h.cost) || 0, date: h.date, nosale: !!h.nosale, seller: h.seller || '', pay: h.pay || '',
           tr: tr, price: price, ok: ok, pct: p, dir: ok ? (p >= 2 ? 1 : p <= -2 ? -1 : 0) : null, est: est,
-          profit: est != null && h.cost > 0 ? est - h.cost : null, end: end, left: end ? Math.ceil((end - today) / DAY) : 0, got: got ? got.getTime() : 0,
+          profit: est != null && h.cost > 0 ? est - h.cost : null, fut: fut, futPl: fut != null && h.cost > 0 ? fut - h.cost : null,
+          end: end, left: left, got: gotAt ? gotAt.getTime() : got ? got.getTime() : 0, gotAt: gotAt,
+          acc: (arr && arr.acc) || h.acc || '', arr: arr, fresh: !!arr && arr.state === 'new',
         }));
       });
       (t.sold || []).forEach(s => {
@@ -572,12 +602,32 @@
         }));
       });
       (t.wait || []).forEach(w => {
-        const name = String(w.name || '').trim(), sp = splitPhase(name), due = day(w.date);
+        const name = String(w.name || '').trim(), sp = splitPhase(name), due = day(w.date), arr = arrBy.get(t.tab + '|' + w.row) || null;
         wait.push(put({
           kind: 'wait', tab: t.tab, gid: t.gid, row: w.row, stt: w.stt, name: name, bas: sp.bas, ph: sp.ph, cat: catOf(name),
           cost: Number(w.cost) || 0, date: w.date, seller: w.seller || '', pay: w.pay || '', due: due, late: due ? Math.round((today - due) / DAY) : null,
+          arr: arr, acc: arr ? arr.acc : '', gotAt: arr ? arr.at : null, fresh: !!arr && arr.state === 'wait' && !!arr.at && now - arr.at < 2 * DAY,
         }));
       });
+    });
+    // Món đã về kho mà chưa có dòng (và món mua sàn app đang ghi): thuộc tab tháng về kho (tháng nào ra tháng đó);
+    // tháng chưa có tab (đầu tháng mới) thì tab mới nhất.
+    const tabNames = (d.tabs || []).map(t => t.tab);
+    const homeTab = dt => {
+      if (!dt) return tabNames[tabNames.length - 1] || '';
+      const hit = tabNames.find(n => { const tm = tabMonth(n, cy, cm); return tm.m === dt.getMonth() + 1 && tm.y === dt.getFullYear(); });
+      return hit || tabNames[tabNames.length - 1] || '';
+    };
+    const nosheet = loose.map(a => {
+      const hd = a.hold ? new Date(a.hold.getFullYear(), a.hold.getMonth(), a.hold.getDate()) : null;
+      const sp = splitPhase(a.name), left = hd ? Math.round((hd - today) / DAY) : 0;
+      const x = { kind: 'nosheet', key: 'a|' + a.asset, state: a.state, tab: homeTab(a.at), row: 0, stt: '', name: a.name, bas: sp.bas, ph: sp.ph, cat: catOf(a.name),
+        cost: 0, seller: '', acc: a.acc, gotAt: a.at, got: a.at ? a.at.getTime() : 0, float: a.float, asset: a.asset, end: a.hold, left: left, why: a.why,
+        fresh: !!a.at && now - a.at < 2 * DAY,
+        // vừa về, app máy tính còn chờ lần lấy lịch sử mua (đồ mua sàn tự ghi dòng) trước khi báo đỏ "chưa có trong bảng"
+        grace: a.state === 'nosheet' && /^mới về, chưa có dòng/i.test(a.why) };
+      by.set(x.key, x);
+      return x;
     });
     // Chọn tháng = tab tháng của bảng, giống app Sổ lãi lỗ trên máy tính: món mua tháng 11 bán tháng 12 vẫn thuộc Tháng 11.
     const months = (d.tabs || []).map(t => t.tab).reverse();
@@ -594,9 +644,11 @@
       g.n++; g.cost += x.cost; g.items.push(x); unpaid.set(k, g);
     });
     const unpaidList = Array.from(unpaid.values()).sort((a, b) => b.cost - a.cost);
+    const noRow = nosheet.filter(x => x.state === 'nosheet' && !x.grace).sort((a, b) => b.got - a.got);
     return {
       held: held, sold: sold, wait: wait, by: by, months: months, missCost: missCost, missSale: missSale, waits: waits, late: late,
-      unpaid: unpaidList, todoN: missCost.length + missSale.length + late.length,
+      nosheet: nosheet, noRow: noRow, freshN: held.filter(x => x.fresh).length + wait.filter(x => x.fresh).length,
+      unpaid: unpaidList, todoN: missCost.length + missSale.length + late.length + noRow.length,
       names: Array.from(new Set(held.concat(sold, wait).map(x => x.name))).sort(),
       sellers: Array.from(new Set(held.concat(sold, wait).map(x => x.seller).filter(Boolean))).sort(),
     };
@@ -671,6 +723,7 @@
       store.set(LS.data, { d: d, ts: Date.now() });
       S.err = null; S.fetchedAt = Date.now();
       if (manual) toast('Đã cập nhật');
+      setTimeout(tellArrivals, manual ? 2600 : 300);
     } catch (e) {
       S.err = e.message || String(e);
       if (e.code === 'nocfg') { showSetup(); }
@@ -685,11 +738,24 @@
     if (!S.month || (S.month !== 'all' && S.m.months.indexOf(S.month) < 0)) S.month = S.m.months[0] || 'all';
     S.dirty = { home: 1, held: 1, sold: 1, todo: 1 };
   }
+  // Báo khi mở app: món mới về / món đã về mà chưa có trong bảng kể từ lần xem trước (nhớ mã asset đã báo trên máy này).
+  function tellArrivals() {
+    if (!S.m || DEMO) return;
+    const seen = new Set(store.get(LS.seen, []) || []), first = !store.get(LS.seen, null);
+    const ids = [], fresh = [], miss = [];
+    S.m.held.concat(S.m.wait).forEach(x => { if (x.arr && x.arr.asset) { ids.push(x.arr.asset); if (x.fresh && !seen.has(x.arr.asset)) fresh.push(x); } });
+    S.m.noRow.forEach(x => { ids.push(x.asset); if (!seen.has(x.asset)) miss.push(x); });
+    store.set(LS.seen, ids.slice(-800));
+    if (first && !miss.length) return;
+    const byTab = l => Array.from(new Set(l.map(x => x.tab))).map(t => t + ': ' + l.filter(x => x.tab === t).length).join(', ');
+    if (miss.length) toast(miss.length + ' món đã về nhưng chưa có trong bảng (' + byTab(miss) + ') – xem Kho > Hàng về', true);
+    else if (fresh.length) toast(fresh.length === 1 ? 'Mới về: ' + fresh[0].bas + (fresh[0].seller ? ' (' + fresh[0].seller + ')' : '') : 'Có ' + fresh.length + ' món mới về – xem Kho > Hàng về');
+  }
 
   // ---------- vẽ chung ----------
-  const TITLES = { home: 'Sổ lãi lỗ', held: 'Đang giữ', sold: 'Đã bán', todo: 'Cần làm' };
+  const TITLES = { home: 'Sổ lãi lỗ', held: 'Kho', sold: 'Đã bán', todo: 'Cần làm' };
   function renderBar() {
-    $('#title').textContent = TITLES[S.tab];
+    $('#title').textContent = S.tab === 'held' ? (S.hseg === 'arr' ? 'Hàng về' : 'Lãi/lỗ dự kiến') : TITLES[S.tab];
     const st = $('#status'), d = S.d;
     let t = '';
     if (S.loading) t = 'Đang cập nhật…';
@@ -704,6 +770,11 @@
     $$('.tb').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
     const n = S.m ? S.m.todoN : 0, dot = $('#todoDot');
     dot.hidden = !n; dot.textContent = n > 99 ? '99+' : n;
+    // Kho: số món đã về mà chưa có trong bảng (đỏ), không có thì số món mới về, của tháng đang chọn
+    const miss = S.m ? S.m.noRow.filter(inSel).length : 0, hd = $('#heldDot'), ad = $('#arrDot');
+    const fresh = S.m ? S.m.held.concat(S.m.wait, S.m.nosheet).filter(x => x.fresh && inSel(x)).length : 0;
+    hd.hidden = !(miss || fresh); hd.textContent = miss || fresh; hd.style.background = miss ? '' : 'var(--up)';
+    ad.hidden = !(miss || fresh); ad.textContent = miss || fresh; ad.classList.toggle('new', !miss);
   }
   function renderAll() {
     renderBar(); renderTabs();
@@ -724,7 +795,7 @@
     window.scrollTo(0, S.scroll[tab] || 0);
     saveUi();
   }
-  function saveUi() { store.set(LS.ui, { tab: S.tab, chart: S.chart }); }
+  function saveUi() { store.set(LS.ui, { tab: S.tab, chart: S.chart, hseg: S.hseg }); }
   function skeleton(n) {
     let s = '';
     for (let i = 0; i < (n || 5); i++) s += '<div class="it"><span class="av sk"></span><div class="mid"><div class="sk" style="height:14px;width:' + (60 + (i * 13) % 30) + '%"></div><div class="sk" style="height:11px;width:38%;margin-top:8px"></div></div><div class="sk" style="height:14px;width:64px"></div></div>';
@@ -931,11 +1002,34 @@
     const hold = x.left > 0 ? '<span class="bd warn">' + I.clock + 'Hold ' + x.left + ' ngày</span>' : '<span class="bd ok">' + I.open + 'Hết hold</span>';
     const tr = x.ok ? '<span class="bd ' + (x.dir > 0 ? 'up' : x.dir < 0 ? 'down' : '') + '">' + (x.dir > 0 ? I.up : x.dir < 0 ? I.down : I.flat) + pct(x.pct) + '</span>' : '';
     const miss = !(x.cost > 0) ? '<span class="bd down">Thiếu giá nhập</span>' : x.nosale ? '<span class="bd down">Thiếu giá bán</span>' : '';
+    // phải: lãi/lỗ nếu bán ngay; dòng nhỏ: dự kiến lúc hết hold (còn hold) hoặc vốn → giá bán ước tính (đã hết hold)
     const right = x.profit != null
-      ? '<div class="pv ' + cls(x.profit) + '">' + sshort(x.profit) + '</div><div class="ps">' + short(x.cost) + ' → ' + short(x.est) + '</div>'
+      ? '<div class="pv ' + cls(x.profit) + '">' + sshort(x.profit) + '</div><div class="ps">' +
+        (x.left > 0 && x.futPl != null ? 'hết hold <b class="' + cls(x.futPl) + '">' + sshort(x.futPl) + '</b>' : short(x.cost) + ' → ' + short(x.est)) + '</div>'
       : '<div class="pv">' + (x.cost > 0 ? short(x.cost) : '—') + '</div><div class="ps">' + (x.price ? 'chưa có rate' : 'chưa có giá') + '</div>';
     return '<div class="it" role="button" tabindex="0" data-k="' + esc(x.key) + '">' + avatar(x) + '<div class="mid"><div class="nm">' + esc(x.bas) + '</div>' +
       '<div class="mt">' + phaseBadge(x.ph) + miss + hold + tr + '</div></div><div class="rt">' + right + '</div></div>';
+  }
+  // Hàng về: tên, trạng thái (mới về / chưa có trong bảng / chờ nhận…), acc · lúc về · của ai; phải: giá nhập + hết hold.
+  function arrRow(x) {
+    let st = '';
+    if (x.kind === 'nosheet') st = x.state === 'buy' ? '<span class="bd acc">Đang ghi (mua sàn)</span>' : x.grace ? '<span class="bd warn">Mới về · chưa có dòng</span>'
+      : '<span class="bd down">' + I.alert + 'Chưa có trong bảng</span>';
+    else if (x.arr && x.arr.state === 'wait') st = '<span class="bd warn">' + (x.fresh ? 'Mới về · cần xác nhận' : 'Cần xác nhận') + '</span>';
+    else if (x.kind === 'wait') st = x.late == null ? '<span class="bd">Chờ nhận</span>' : x.late > 0 ? '<span class="bd down">' + I.alert + 'Trễ ' + x.late + ' ngày</span>'
+      : x.late === 0 ? '<span class="bd warn">Hẹn hôm nay</span>' : '<span class="bd">Hẹn ' + esc(x.date.slice(0, 5)) + '</span>';
+    else if (x.fresh) st = '<span class="bd ok">Mới về</span>';
+    const meta = [];
+    if (x.acc) meta.push(esc(x.acc));
+    if (x.gotAt) meta.push('về ' + hm(x.gotAt));
+    else if (x.kind === 'held' && x.date) meta.push('về ' + esc(x.date.slice(0, 5)));
+    if (x.seller) meta.push('của ' + esc(x.seller));
+    let right;
+    if (x.kind === 'nosheet') right = '<div class="pv ' + (x.state === 'buy' ? '' : 'neg') + '">' + (x.state === 'buy' ? '…' : 'Thêm') + '</div><div class="ps">' + (x.end ? 'hold tới ' + esc(dmy(x.end).slice(0, 5)) : '') + '</div>';
+    else right = '<div class="pv">' + (x.cost > 0 ? short(x.cost) : '<span class="neg">—</span>') + '</div><div class="ps">' +
+      (x.kind === 'wait' ? (x.arr ? 'đã về, chờ xác nhận' : 'chưa về') : x.end ? (x.left > 0 ? 'hold tới ' + esc(dmy(x.end).slice(0, 5)) + ' · ' + x.left + ' ngày' : 'hết hold') : '') + '</div>';
+    return '<div class="it" role="button" tabindex="0" data-k="' + esc(x.key) + '">' + avatar(x) + '<div class="mid"><div class="nm">' + esc(x.bas) + '</div>' +
+      '<div class="mt">' + phaseBadge(x.ph) + st + (meta.length ? '<span>' + meta.join(' · ') + '</span>' : '') + '</div></div><div class="rt">' + right + '</div></div>';
   }
   function soldRow(x) {
     const right = x.profit != null ? '<div class="pv ' + cls(x.profit) + '">' + sshort(x.profit) + '</div><div class="ps">' + short(x.cost) + ' → ' + short(x.sale) + '</div>'
@@ -960,6 +1054,13 @@
 
   // ---------- bộ lọc ----------
   const FIL = {
+    arr: [
+      { g: 'st', v: 'new', t: 'Mới về', test: x => x.fresh },
+      { g: 'st', v: 'miss', t: 'Chưa có trong bảng', test: x => x.kind === 'nosheet' && x.state === 'nosheet' },
+      { g: 'st', v: 'wait', t: 'Chờ nhận', test: x => x.kind === 'wait' },
+      { g: 'st', v: 'hold', t: 'Còn hold', test: x => x.kind === 'held' && x.left > 0 },
+      { g: 'st', v: 'free', t: 'Hết hold', test: x => x.kind === 'held' && x.left <= 0 },
+    ],
     held: [
       { g: 'pl', v: 'gain', t: 'Đang lãi', test: x => x.profit != null && x.profit >= 0 },
       { g: 'pl', v: 'loss', t: 'Đang lỗ', test: x => x.profit != null && x.profit < 0 },
@@ -987,7 +1088,8 @@
     }
     if (st.q) {
       const q = st.q.toLowerCase().trim();
-      if (String(x.name).toLowerCase().indexOf(q) < 0 && String(x.stt) !== q && String(x.seller).toLowerCase().indexOf(q) < 0) return false;
+      if (String(x.name).toLowerCase().indexOf(q) < 0 && String(x.stt) !== q && String(x.seller).toLowerCase().indexOf(q) < 0 &&
+          String(x.acc || '').toLowerCase().indexOf(q) < 0) return false;
     }
     return true;
   }
@@ -1000,12 +1102,34 @@
   }
   const nullLast = (a, b, f) => (a == null) - (b == null) || (a == null ? 0 : f(a, b));
 
-  // ---------- Đang giữ ----------
+  // ---------- Kho: Hàng về | Lãi/lỗ dự kiến ----------
   function renderHeld() {
+    $$('#segHeld button').forEach(b => b.classList.toggle('on', b.dataset.hseg === S.hseg));
+    $('#sortHeldBox').hidden = S.hseg === 'arr';
     if (!S.m) { $('#mHeld').innerHTML = ''; $('#chHeld').innerHTML = ''; $('#sumHeld').innerHTML = ''; $('#lsHeld').innerHTML = S.err && !S.loading ? errCard() : skeleton(6); return; }
     $('#mHeld').outerHTML = monthPills('light').replace('class="months light"', 'class="months light" id="mHeld"');
+    if (S.hseg === 'arr') { $('#chHeld').innerHTML = chips('arr', arrOf()); renderArrList(); return; }
     $('#chHeld').innerHTML = chips('held', heldOf());
     renderHeldList();
+  }
+  // Dòng đang giữ + chờ nhận của tháng đang chọn, cộng món đã về mà chưa có dòng của tháng đó (theo tháng về kho).
+  function arrOf() { return S.m.held.filter(inSel).concat(S.m.wait.filter(inSel), S.m.nosheet.filter(inSel)); }
+  function arrRank(x) { return x.kind === 'nosheet' ? (x.state === 'nosheet' ? 0 : 2) : x.fresh ? 1 : x.arr && x.arr.state === 'wait' ? 2 : x.kind === 'wait' ? 3 : 4; }
+  function renderArrList() {
+    const st = S.arr, all = arrOf();
+    const rows = all.filter(x => passes('arr', x)).sort((a, b) => arrRank(a) - arrRank(b) ||
+      (a.kind === 'wait' && b.kind === 'wait' ? (a.due ? a.due.getTime() : 9e15) - (b.due ? b.due.getTime() : 9e15) : b.got - a.got) || b.row - a.row);
+    const held = all.filter(x => x.kind === 'held'), cost = held.reduce((s, x) => s + x.cost, 0);
+    const miss = all.filter(x => x.kind === 'nosheet' && x.state === 'nosheet' && !x.grace).length, fresh = all.filter(x => x.fresh).length;
+    $('#sumHeld').innerHTML = '<div class="sum"><div><span>' + held.length + ' món giữ · vốn</span><b>' + short(cost) + '</b></div>' +
+      '<div><span>Mới về (48 giờ)</span><b class="' + (fresh ? 'pos' : '') + '">' + fresh + '</b></div>' +
+      '<div><span>Chưa có trong bảng</span><b class="' + (miss ? 'neg' : '') + '">' + miss + '</b></div></div>' +
+      '<div class="arrinfo">' + (S.d.arrAt ? 'App máy tính rà kho CloudBot lúc ' + esc(S.d.arrAt) + ' · món chưa có trong bảng: chạm để thêm (giá nhập, của ai)'
+        : 'Mới về / chưa có trong bảng cần app Sổ lãi lỗ trên máy tính bản mới (rà kho CloudBot) và Apps Script v11') + '</div>';
+    const shown = rows.slice(0, st.limit);
+    $('#lsHeld').innerHTML = shown.length ? '<div class="list">' + shown.map(arrRow).join('') + '</div>' + (rows.length > st.limit ? '<div class="more" data-more="arr"></div>' : '')
+      : '<div class="empty">' + I.box + (all.length ? 'Không có món nào khớp bộ lọc' : 'Không có món nào' + (S.month === 'all' ? '' : ' của ' + esc(S.month))) + '</div>';
+    observeMore();
   }
   function renderHeldList() {
     const st = S.held, s = st.sort;
@@ -1017,10 +1141,12 @@
     else if (s === 'cost') rows.sort((a, b) => b.cost - a.cost);
     else if (s === 'free') rows.sort((a, b) => a.left - b.left || b.got - a.got);
     else rows.sort((a, b) => b.got - a.got || b.row - a.row);
-    let cost = 0, est = 0, pl = 0, priced = 0;
-    rows.forEach(x => { cost += x.cost; if (x.profit != null) { priced++; est += x.est; pl += x.profit; } });
-    $('#sumHeld').innerHTML = rows.length ? '<div class="sum"><div><span>' + rows.length + ' món · vốn</span><b>' + short(cost) + '</b></div><div><span>Ước bán (' + priced + ' món)</span><b>' + (priced ? short(est) : '—') + '</b></div>' +
-      '<div><span>Ước lãi/lỗ</span><b class="' + (priced ? cls(pl) : '') + '">' + (priced ? sshort(pl) : '—') + '</b></div></div>' : '';
+    let cost = 0, pl = 0, fut = 0, priced = 0;
+    rows.forEach(x => { cost += x.cost; if (x.profit != null) { priced++; pl += x.profit; fut += x.futPl != null ? x.futPl : x.profit; } });
+    $('#sumHeld').innerHTML = rows.length ? '<div class="sum"><div><span>' + rows.length + ' món · vốn</span><b>' + short(cost) + '</b></div>' +
+      '<div><span>Bán ngay (' + priced + ' món)</span><b class="' + (priced ? cls(pl) : '') + '">' + (priced ? sshort(pl) : '—') + '</b></div>' +
+      '<div><span>Khi hết hold</span><b class="' + (priced ? cls(fut) : '') + '">' + (priced ? sshort(fut) : '—') + '</b></div></div>' +
+      '<div class="arrinfo">Bán ngay = giá BUFF × 0,99 × rate. Khi hết hold = giá đó kéo theo xu hướng 7 ngày tới ngày hết hold (tham khảo).</div>' : '';
     const shown = rows.slice(0, st.limit);
     $('#lsHeld').innerHTML = shown.length ? '<div class="list">' + shown.map(heldRow).join('') + '</div>' + (rows.length > st.limit ? '<div class="more" data-more="held"></div>' : '')
       : '<div class="empty">' + I.box + (heldOf().length ? 'Không có món nào khớp bộ lọc' : 'Không có món nào đang giữ' + (S.month === 'all' ? '' : ' của ' + esc(S.month))) + '</div>';
@@ -1066,7 +1192,7 @@
     if (!moreObs) moreObs = new IntersectionObserver(es => es.forEach(e => {
       if (!e.isIntersecting) return;
       const v = e.target.dataset.more; moreObs.unobserve(e.target);
-      if (v === 'held') { S.held.limit += 60; renderHeldList(); } else { S.sold.limit += 80; renderSoldList(); }
+      if (v === 'held') { S.held.limit += 60; renderHeldList(); } else if (v === 'arr') { S.arr.limit += 80; renderArrList(); } else { S.sold.limit += 80; renderSoldList(); }
     }), { rootMargin: '400px' });
     $$('[data-more]').forEach(el => moreObs.observe(el));
   }
@@ -1078,8 +1204,16 @@
     const M = S.m;
     let h = '';
     if (!M.todoN && !M.waits.length && !M.unpaid.length) {
-      el.innerHTML = '<div class="todo-ok">' + I.checkc + '<b>Không có việc gì cần làm</b><span>Mọi món đã đủ giá nhập, giá bán và không có đơn quá hạn nhận.</span></div>';
+      el.innerHTML = '<div class="todo-ok">' + I.checkc + '<b>Không có việc gì cần làm</b><span>Mọi món đã đủ giá nhập, giá bán, đồ về đều có trong bảng và không có đơn quá hạn nhận.</span></div>';
       return;
+    }
+    if (M.noRow.length) {
+      // tách theo tháng về kho: tháng nào ra tháng đó
+      M.months.forEach(tab => {
+        const l = M.noRow.filter(x => x.tab === tab);
+        if (l.length) h += '<div class="sh"><h2>Đã về, chưa có trong bảng · ' + esc(tab) + '</h2><span class="mute">' + l.length + ' món</span></div><div class="list">' + l.map(arrRow).join('') + '</div>';
+      });
+      h += '<div class="note-miss">Món đã về acc CloudBot mà bảng chưa có dòng: chạm để thêm (giá nhập, của ai). Đồ riêng / không phải đồ thu thì bỏ qua trên app máy tính.</div>';
     }
     if (M.waits.length) {
       h += '<div class="sh"><h2>Chờ nhận</h2><span class="mute">' + (M.late.length ? M.late.length + ' quá hạn · ' : '') + M.waits.length + ' món</span></div><div class="list">' + M.waits.map(waitRow).join('') + '</div>';
@@ -1138,7 +1272,31 @@
 
   // ---------- chi tiết 1 món ----------
   function kv(k, v, sub) { return '<div class="kv"><span>' + k + '</span><b>' + v + (sub ? '<small>' + sub + '</small>' : '') + '</b></div>'; }
+  // Món đã về kho mà chưa có dòng (app máy tính rà CloudBot): xem acc / lúc về / float, thêm vào bảng (điền sẵn tên, ngày, ghi chú có mã asset).
+  function openArr(x) {
+    const tr = (S.d.trends || {})[trendKey(x.name)];
+    let h = '<div class="dname">' + esc(x.bas) + '</div><div class="dsub">' + phaseBadge(x.ph) +
+      (x.state === 'buy' ? '<span class="bd acc">Món mua sàn, app đang ghi</span>' : x.grace ? '<span class="bd warn">Mới về · chưa có dòng</span>' : '<span class="bd down">Chưa có trong bảng</span>') + '</div>' +
+      '<div class="dpl"><div class="l">Đã về kho CloudBot</div><div class="v">' + esc(x.acc || '—') + '</div><div class="s">' + (x.gotAt ? 'lúc ' + hm(x.gotAt) : '') + '</div></div>' +
+      '<div class="kvs">' + kv('Float', x.float ? dec(x.float, 6) : '—') +
+      kv('Hết khoá trade', x.end ? dmy(x.end) : '—', x.end ? (x.left > 0 ? 'còn ' + x.left + ' ngày' : 'đã giao dịch được') : '') +
+      (tr && tr.now > 0 ? kv('Giá BUFF hiện tại', cny(tr.now), S.d.rate ? '≈ ' + vnd(tr.now * 0.99 * S.d.rate * 1000) + ' nếu bán C5' : '') : '') +
+      kv('Mã asset', esc(x.asset)) + '</div>' +
+      (x.why ? '<p class="fine">' + esc(x.why) + '</p>' : '') +
+      '<div class="acts">' + (x.state === 'nosheet' ? '<button class="act" data-act="addarr"><i data-ic="plus"></i>Thêm vào bảng</button>' : '') +
+      '<button class="act" data-act="copy"><i data-ic="copy"></i>Chép tên</button></div>';
+    openSheet('Hàng về', h);
+    const body = $('#shBody');
+    body.dataset.item = x.key;
+    body.querySelector('[data-act="copy"]').onclick = () => copy(x.name);
+    const add = body.querySelector('[data-act="addarr"]');
+    if (add) add.onclick = () => openAdd({
+      name: x.name, date: x.gotAt || new Date(), status: 'Đã nhận',
+      note: (x.acc ? x.acc + ' | ' : '') + 'về ' + (x.gotAt ? hm(x.gotAt) : '') + ' (CloudBot, asset ' + x.asset + ')' + (x.float ? ', float ' + dec(x.float, 6) : ''),
+    });
+  }
   function openItem(x, edit) {
+    if (x.kind === 'nosheet') { openArr(x); return; }
     let h = '<div class="dname">' + esc(x.bas) + '</div><div class="dsub">' + phaseBadge(x.ph) + '<span class="bd">' + esc(x.tab) + ' · STT ' + esc(x.stt) + '</span>' +
       (x.kind === 'sold' ? siteBadge(x.site) + (x.temp ? '<span class="bd warn">Tạm tính</span>' : '<span class="bd ok">Đã chốt</span>') : x.kind === 'wait' ? '<span class="bd warn">Chờ nhận</span>' : '<span class="bd acc">Đang giữ</span>') + '</div>';
     if (x.kind === 'held') {
@@ -1154,6 +1312,9 @@
     if (x.kind === 'held') {
       if (x.price) h += kv('Ước giá bán', x.est != null ? vnd(x.est) : '—', 'BUFF ' + cny(x.tr.now) + ' × 0,99 × rate ' + dec(S.d.rate || 0, 3));
       if (x.ok) h += kv('Xu hướng 7 ngày', '<span class="' + (x.dir > 0 ? 'pos' : x.dir < 0 ? 'neg' : '') + '">' + pct(x.pct) + '</span>', 'TB 7 ngày ' + cny(x.tr.avg) + (x.ph ? ' · theo giá bán CSFloat' : ''));
+      if (x.futPl != null && x.left > 0) h += kv('Dự kiến khi hết hold', '<span class="' + cls(x.futPl) + '">' + svnd(x.futPl) + '</span>',
+        (x.ok ? 'giá đi tiếp như 7 ngày qua, ' : 'chưa có xu hướng, ') + 'bán ' + dmy(x.end).slice(0, 5) + ' ≈ ' + vnd(x.fut));
+      if (x.acc || x.gotAt) h += kv('Về kho', esc(x.acc || '—'), x.gotAt ? 'lúc ' + hm(x.gotAt) + (x.fresh ? ' · mới về' : '') : '');
       h += kv('Ngày về', esc(x.date || '—')) + kv('Hết hold', x.end ? dmy(x.end) : '—', x.end ? (x.left > 0 ? 'còn ' + x.left + ' ngày' : 'đã giao dịch được') : '');
     } else if (x.kind === 'sold') {
       h += kv('Giá bán', vnd(x.sale)) + kv('Ngày bán', x.dd ? pad2(x.dd) + '/' + pad2(x.m) + '/' + x.y : 'Chưa rõ') + kv('Ngày về', esc(x.date || '—'));
@@ -1241,9 +1402,11 @@
   }
 
   // ---------- thêm món ----------
-  function openAdd() {
+  // pre = điền sẵn {name, date (Date), note, status} (món đã về kho mà chưa có dòng).
+  function openAdd(pre) {
     if (!S.d) { toast('Chưa có dữ liệu bảng, kết nối trước đã', true); return; }
-    const today = new Date(), iso = today.getFullYear() + '-' + pad2(today.getMonth() + 1) + '-' + pad2(today.getDate());
+    pre = pre && pre.name ? pre : null;
+    const today = pre && pre.date ? pre.date : new Date(), iso = today.getFullYear() + '-' + pad2(today.getMonth() + 1) + '-' + pad2(today.getDate());
     const dl = (id, arr) => '<datalist id="' + id + '">' + arr.slice(0, 400).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>';
     const h = '<div class="fld"><label for="aName">Tên vật phẩm</label><input id="aName" list="dlNames" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="★ Karambit | Doppler (Factory New) - Phase 2">' + dl('dlNames', S.m.names) + '</div>' +
       '<div class="fld"><label for="aDate">Ngày gửi / nhận</label><input id="aDate" type="date" value="' + iso + '"></div>' +
@@ -1258,6 +1421,7 @@
       '<div class="msg" id="aMsg"></div><button class="btn" id="aGo">' + I.plus + 'Thêm vào bảng</button>' +
       '<p class="fine">Món mới vào cuối tab tháng của ngày gửi/nhận (tự tạo tab tháng mới nếu chưa có), hết hold = ngày + 7. Đồ của khách có bảng riêng thì nhớ ghi cả bảng khách.</p>';
     openSheet('Thêm món', h);
+    if (pre) { $('#aName').value = pre.name; $('#aNote').value = pre.note || ''; }
     const segs = id => { $(id).onclick = e => { const b = e.target.closest('button'); if (!b) return; $$(id + ' button').forEach(x => x.classList.toggle('on', x === b)); }; };
     segs('#aStatus'); segs('#aPay');
     const rateOf = () => { const r = parseDecimal($('#aRate').value); return r != null && !isNaN(r) && r >= 100 ? r / 1000 : r; };   // gõ 3720 = 3,72
@@ -1378,8 +1542,10 @@
     const eye = t.closest('[data-eye]');
     if (eye) { const inp = document.getElementById(eye.dataset.eye); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; eye.innerHTML = show ? I.eyeoff : I.eye; return; }
     const tb = t.closest('.tb'); if (tb) { go(tb.dataset.tab); return; }
+    const hs = t.closest('[data-hseg]');
+    if (hs) { if (S.hseg !== hs.dataset.hseg) { S.hseg = hs.dataset.hseg; saveUi(); renderBar(); renderHeld(); } return; }
     const mp = t.closest('[data-month]');
-    if (mp) { S.month = mp.dataset.month; S.sold.limit = 80; S.held.limit = 60; saveUi(); S.dirty = { home: 1, held: 1, sold: 1, todo: 1 }; renderView(S.tab); return; }
+    if (mp) { S.month = mp.dataset.month; S.sold.limit = 80; S.held.limit = 60; S.arr.limit = 80; saveUi(); S.dirty = { home: 1, held: 1, sold: 1, todo: 1 }; renderTabs(); renderView(S.tab); return; }
     const ch = t.closest('[data-chart]'); if (ch) { S.chart = ch.dataset.chart; saveUi(); renderHome(); return; }
     const gt = t.closest('[data-go]');
     if (gt) {
@@ -1391,7 +1557,7 @@
     if (cp && !cp.disabled) {
       const v = cp.dataset.chip, st = S[v];
       st.f[cp.dataset.g] = st.f[cp.dataset.g] === cp.dataset.v ? null : cp.dataset.v; st.limit = v === 'held' ? 60 : 80;
-      if (v === 'held') renderHeld(); else renderSold();
+      if (v === 'held' || v === 'arr') renderHeld(); else renderSold();
       return;
     }
     const up = t.closest('[data-unpaid]');
@@ -1408,7 +1574,7 @@
   $('#btnSettings').onclick = openSettings;
   $('#btnAdd').onclick = openAdd;
   const debounce = (f, ms) => { let t = 0; return function () { clearTimeout(t); t = setTimeout(f, ms); }; };
-  $('#qHeld').addEventListener('input', debounce(() => { S.held.q = $('#qHeld').value; S.held.limit = 60; if (S.m) renderHeld(); }, 140));
+  $('#qHeld').addEventListener('input', debounce(() => { S.held.q = S.arr.q = $('#qHeld').value; S.held.limit = 60; S.arr.limit = 80; if (S.m) renderHeld(); }, 140));
   $('#qSold').addEventListener('input', debounce(() => { S.sold.q = $('#qSold').value; S.sold.limit = 80; if (S.m) renderSold(); }, 140));
   $('#sortHeld').onchange = e => { S.held.sort = e.target.value; S.held.limit = 60; if (S.m) renderHeldList(); window.scrollTo(0, 0); };
   $('#sortSold').onchange = e => { S.sold.sort = e.target.value; S.sold.limit = 80; if (S.m) renderSoldList(); window.scrollTo(0, 0); };
